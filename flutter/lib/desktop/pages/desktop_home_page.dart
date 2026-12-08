@@ -582,8 +582,11 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       String? link,
       bool? closeButton,
       String? closeOption}) {
+    // Omnia: with help cards hidden, still guide the customer through the macOS permissions
+    // (without them nothing works), and never offer the permanent service: it is the
+    // technician's call, made with the install script.
     if (bind.mainGetBuildinOption(key: kOptionHideHelpCards) == 'Y' &&
-        content != 'install_daemon_tip') {
+        (title != 'Permissions' || content == 'install_daemon_tip')) {
       return const SizedBox();
     }
     void closeCard() async {

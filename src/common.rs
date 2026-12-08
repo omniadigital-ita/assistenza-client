@@ -2509,10 +2509,17 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 /// Omnia: the product profile (name, fixed server/key/API, incoming-only, hidden settings) is
 /// compiled in from res/omnia/profile.json, in the same format the signed custom.txt carries.
 /// custom.txt next to the executable is ignored: nothing outside the binary changes the profile.
+/// Windows keeps the contract profile (OmniaAssistenza, telemetry to the API); the other platforms
+/// get OmniaRemote for occasional customers: same server and key, nothing sent to the API.
+#[cfg(windows)]
+const OMNIA_PROFILE: &str = include_str!("../res/omnia/profile.json");
+#[cfg(not(windows))]
+const OMNIA_PROFILE: &str = include_str!("../res/omnia/profile-remote.json");
+
 pub fn load_custom_client() {
-    match serde_json::from_str::<std::collections::HashMap<String, serde_json::Value>>(include_str!(
-        "../res/omnia/profile.json"
-    )) {
+    match serde_json::from_str::<std::collections::HashMap<String, serde_json::Value>>(
+        OMNIA_PROFILE,
+    ) {
         Ok(data) => apply_custom_client(data),
         Err(err) => log::error!("Invalid built-in profile: {}", err),
     }
