@@ -10,6 +10,7 @@ on:
   push:
     branches: ["omniaremote"]
     tags: ["omniaremote-android-*"]
+    paths-ignore: [".github/workflows/omnia-macos.yml", "flutter/macos/**"]
 
 permissions:
   contents: read

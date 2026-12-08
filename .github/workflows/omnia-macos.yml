@@ -31,7 +31,7 @@ jobs:
     uses: ./.github/workflows/bridge.yml
 
   build:
-    name: macos ${{ matrix.job.arch }}
+    name: macos ${{ matrix.job.arch }}${{ matrix.job.alt }}
     needs: [generate-bridge]
     runs-on: ${{ matrix.job.os }}
     strategy:
@@ -51,6 +51,17 @@ jobs:
               extra-build-args: "--screencapturekit",
               arch: aarch64,
               vcpkg-triplet: arm64-osx,
+            }
+          # Second Apple Silicon pool: three runs in a row on 2026-12-08 the macos-15 arm64 job
+          # was cancelled unstarted ("not acquired by Runner ... capacity constraints"). Whichever
+          # pool answers first gives the DMG; drop this entry once macos-15 is reliable again.
+          - {
+              target: aarch64-apple-darwin,
+              os: macos-26,
+              extra-build-args: "--screencapturekit",
+              arch: aarch64,
+              vcpkg-triplet: arm64-osx,
+              alt: "-macos26",
             }
     steps:
       - name: Export GitHub Actions cache environment variables
@@ -236,7 +247,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: omniaremote-macos-${{ matrix.job.arch }}${{ env.HAS_SIGNING != 'true' && '-test' || '' }}
+          name: omniaremote-macos-${{ matrix.job.arch }}${{ matrix.job.alt }}${{ env.HAS_SIGNING != 'true' && '-test' || '' }}
           path: |
             ${{ env.DMG }}
             ${{ env.DMG }}.sha256
