@@ -265,7 +265,25 @@ jobs:
         if: env.HAS_SIGNING == 'true'
         continue-on-error: true
         run: |
-          rcodesign notary-submit --max-wait-seconds 3600 --api-key-path "${{ runner.temp }}/notary.json" --staple "$DMG"
+          # Upload once, then wait with retries: a dropped connection on the runner (seen
+          # 2026-12-08, "Can't assign requested address") must not cost a whole rebuild.
+          KEY="${{ runner.temp }}/notary.json"
+          out=$(rcodesign notary-submit --api-key-path "$KEY" "$DMG" 2>&1) || { echo "$out"; exit 1; }
+          echo "$out"
+          id=$(echo "$out" | grep -Eo '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | tail -1)
+          [ -n "$id" ] || { echo "no submission id"; exit 1; }
+          echo "::notice::notary submission $id"
+          ok=
+          for i in 1 2 3 4 5 6; do
+            if w=$(rcodesign notary-wait --api-key-path "$KEY" --max-wait-seconds 3600 "$id" 2>&1); then
+              echo "$w"; ok=1; break
+            fi
+            echo "$w"
+            echo "$w" | grep -qiE 'invalid|rejected' && break
+            sleep 30
+          done
+          [ -n "$ok" ] || exit 1
+          for i in 1 2 3; do xcrun stapler staple "$DMG" && break; sleep 30; done
           xcrun stapler validate "$DMG"
           spctl -a -t open --context context:primary-signature -vv "$DMG"
 
@@ -284,6 +302,8 @@ jobs:
         run: shasum -a 256 "$DMG" | tee "$DMG.sha256"
 
       - name: Upload artifact
+        id: upload
+        continue-on-error: true
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: omniaremote-macos-${{ matrix.job.arch }}${{ matrix.job.alt }}${{ env.SUFFIX }}
@@ -291,6 +311,21 @@ jobs:
             ${{ env.DMG }}
             ${{ env.DMG }}.sha256
           if-no-files-found: error
+
+      # One retry: the upload failed once on a runner that had lost DNS (ENOTFOUND).
+      - name: Wait before retrying the upload
+        if: steps.upload.outcome == 'failure'
+        run: sleep 90
+      - name: Upload artifact (retry)
+        if: steps.upload.outcome == 'failure'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: omniaremote-macos-${{ matrix.job.arch }}${{ matrix.job.alt }}${{ env.SUFFIX }}
+          path: |
+            ${{ env.DMG }}
+            ${{ env.DMG }}.sha256
+          if-no-files-found: error
+          overwrite: true
 
   release:
     if: startsWith(github.ref, 'refs/tags/omniaremote-mac-')
