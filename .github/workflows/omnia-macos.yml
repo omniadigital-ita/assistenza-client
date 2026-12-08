@@ -9,6 +9,8 @@ name: OmniaRemote macOS
 on:
   workflow_dispatch:
   push:
+    # The work branch builds test DMGs until it is merged into omnia.
+    branches: ["omniaremote"]
     tags: ["omniaremote-mac-*"]
 
 permissions:
