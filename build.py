@@ -932,10 +932,19 @@ def build_deb_from_folder(version, binary_folder, want_drm=False):
 
 
 def build_flutter_dmg(version, features):
+    # Omnia: OMNIA_MAC_TARGET=aarch64-apple-darwin builds the Apple Silicon app on an Intel Mac
+    # (GitHub's arm64 runners were unavailable for weeks in Dec 2026). The result is still a
+    # single-arch native app, never a universal one.
+    cross = os.environ.get('OMNIA_MAC_TARGET', '').strip()
     if not skip_cargo:
         # set minimum osx build target, now is 10.14, which is the same as the flutter xcode project
+        target_flag = f' --target {cross}' if cross else ''
         system2(
-            f'MACOSX_DEPLOYMENT_TARGET=10.14 cargo build --locked --features {features} --release')
+            f'MACOSX_DEPLOYMENT_TARGET=10.14 cargo build --locked --features {features} --release{target_flag}')
+        if cross:
+            # The Xcode project and the steps below read target/release: put the cross-built files there.
+            system2('mkdir -p target/release')
+            system2(f'cp target/{cross}/release/liblibrustdesk.dylib target/{cross}/release/service target/release/')
     # copy dylib
     system2(
         "cp target/release/liblibrustdesk.dylib target/release/librustdesk.dylib")
@@ -943,7 +952,10 @@ def build_flutter_dmg(version, features):
     # cargo builds a single-arch dylib for the host; restrict Xcode to the same arch
     # so the universal-by-default ARCHS_STANDARD doesn't try to link a missing slice.
     # FLUTTER_XCODE_* env vars are forwarded to xcodebuild as build settings.
-    mac_arch = 'arm64' if platform.machine().lower() in ('arm64', 'aarch64') else 'x86_64'
+    if cross:
+        mac_arch = 'arm64' if cross.startswith('aarch64') else 'x86_64'
+    else:
+        mac_arch = 'arm64' if platform.machine().lower() in ('arm64', 'aarch64') else 'x86_64'
     system2(
         f'FLUTTER_XCODE_ARCHS={mac_arch} FLUTTER_XCODE_ONLY_ACTIVE_ARCH=YES flutter build macos --release')
     # Omnia: the bundle is named after PRODUCT_NAME (flutter/macos/Runner/Configs/AppInfo.xcconfig).

@@ -63,6 +63,17 @@ jobs:
               vcpkg-triplet: arm64-osx,
               alt: "-macos26",
             }
+          # Apple Silicon app built on an Intel runner (cross-compiled, still arm64-only and native):
+          # the hosted arm64 pools cancelled every job for five runs in a row on 2026-12-08.
+          - {
+              target: aarch64-apple-darwin,
+              os: macos-15-intel,
+              extra-build-args: "--screencapturekit",
+              arch: aarch64,
+              vcpkg-triplet: arm64-osx,
+              alt: "-cross",
+              cross: aarch64-apple-darwin,
+            }
     steps:
       - name: Export GitHub Actions cache environment variables
         uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410 # v6
@@ -144,12 +155,14 @@ jobs:
 
       - name: Install vcpkg dependencies
         run: |
-          if ! $VCPKG_ROOT/vcpkg install --x-install-root="$VCPKG_ROOT/installed"; then
+          if ! $VCPKG_ROOT/vcpkg install --triplet "${{ matrix.job.vcpkg-triplet }}" --x-install-root="$VCPKG_ROOT/installed"; then
             find "${VCPKG_ROOT}/" -name "*.log" | while read -r f; do echo "$f:"; cat "$f"; done
             exit 1
           fi
 
       - name: Build OmniaRemote
+        env:
+          OMNIA_MAC_TARGET: ${{ matrix.job.cross }}
         run: |
           if [ "${{ matrix.job.target }}" = "aarch64-apple-darwin" ]; then
             MIN_MACOS_VERSION="12.3"
@@ -168,6 +181,12 @@ jobs:
           test -x "$APP/Contents/MacOS/service"
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Contents/Info.plist" | grep -qx it.omniadigital.omniaremote
           /usr/libexec/PlistBuddy -c "Print :CFBundleName" "$APP/Contents/Info.plist" | grep -qx "$PRODUCT"
+          # One native architecture per app, never universal (user's requirement, 2026-12-08).
+          WANT=${{ matrix.job.arch == 'aarch64' && 'arm64' || 'x86_64' }}
+          for f in "$APP/Contents/MacOS/$PRODUCT" "$APP/Contents/MacOS/service" "$APP/Contents/Frameworks/liblibrustdesk.dylib"; do
+            GOT=$(lipo -archs "$f"); echo "$f: $GOT"
+            [ "$GOT" = "$WANT" ] || { echo "::error::$f is '$GOT', expected only $WANT"; exit 1; }
+          done
 
       # --- Without the Apple secrets: ad-hoc signature, for our own tests only. ---
       - name: Ad-hoc sign (test build)
@@ -231,15 +250,35 @@ jobs:
             ./flutter/build/macos/Build/Products/Release/$PRODUCT.app
           echo "DMG=$DMG" >> "$GITHUB_ENV"
 
-      - name: Sign, notarize and staple the DMG
+      - name: Sign the DMG
         if: env.HAS_SIGNING == 'true'
         env:
           IDENTITY: ${{ secrets.MACOS_CODESIGN_IDENTITY }}
+        run: codesign --force --timestamp -s "$IDENTITY" "$DMG" -vvv
+
+      # Apple's first notarizations for a new team can take hours (2026-12-08: still "In Progress"
+      # after 90 minutes). Wait up to an hour; if Apple is still busy, keep the signed DMG anyway
+      # (suffix -non-vidimato) instead of losing the build: it can be stapled later from the
+      # submission id printed here. The release job refuses non-notarized DMGs.
+      - name: Notarize and staple the DMG
+        id: notarize
+        if: env.HAS_SIGNING == 'true'
+        continue-on-error: true
         run: |
-          codesign --force --timestamp -s "$IDENTITY" "$DMG" -vvv
-          rcodesign notary-submit --api-key-path "${{ runner.temp }}/notary.json" --staple "$DMG"
+          rcodesign notary-submit --max-wait-seconds 3600 --api-key-path "${{ runner.temp }}/notary.json" --staple "$DMG"
           xcrun stapler validate "$DMG"
           spctl -a -t open --context context:primary-signature -vv "$DMG"
+
+      - name: Name the DMG after its state
+        run: |
+          if [ "$HAS_SIGNING" != "true" ]; then SUFFIX="-test"
+          elif [ "${{ steps.notarize.outcome }}" != "success" ]; then SUFFIX="-non-vidimato"
+          else SUFFIX=""; fi
+          echo "SUFFIX=$SUFFIX" >> "$GITHUB_ENV"
+          if [ -n "$SUFFIX" ]; then
+            NEW="${DMG%.dmg}$SUFFIX.dmg"; mv "$DMG" "$NEW"; echo "DMG=$NEW" >> "$GITHUB_ENV"
+            echo "::warning::$NEW: not for customers"
+          fi
 
       - name: SHA-256
         run: shasum -a 256 "$DMG" | tee "$DMG.sha256"
@@ -247,7 +286,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: omniaremote-macos-${{ matrix.job.arch }}${{ matrix.job.alt }}${{ env.HAS_SIGNING != 'true' && '-test' || '' }}
+          name: omniaremote-macos-${{ matrix.job.arch }}${{ matrix.job.alt }}${{ env.SUFFIX }}
           path: |
             ${{ env.DMG }}
             ${{ env.DMG }}.sha256
@@ -264,9 +303,12 @@ jobs:
         with:
           pattern: omniaremote-macos-*
           merge-multiple: true
-      - name: Refuse unsigned builds
+      - name: Refuse test and non-notarized builds
         run: |
-          if ls *-test* >/dev/null 2>&1; then echo "::error::test build, not releasing"; exit 1; fi
+          for d in *.dmg; do
+            case "$d" in *-test.dmg|*-non-vidimato.dmg)
+              echo "::error::$d is a test or non-notarized DMG, not releasing"; exit 1;; esac
+          done
       - uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         with:
           files: |
