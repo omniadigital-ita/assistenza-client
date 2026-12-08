@@ -175,8 +175,15 @@ jobs:
           # Build with the debug key; the release key is applied below with apksigner.
           sed -i "s/signingConfigs.release/signingConfigs.debug/g" ./flutter/android/app/build.gradle
           cd flutter
-          flutter build apk --release --target-platform android-arm,android-arm64 \
-            --build-number ${{ github.run_number }}
+          # Maven Central answers 429 (Too Many Requests) to shared CI addresses now and then:
+          # retry with a pause instead of failing the whole run.
+          for attempt in 1 2 3 4; do
+            if flutter build apk --release --target-platform android-arm,android-arm64 \
+                 --build-number ${{ github.run_number }}; then break; fi
+            [ "$attempt" = 4 ] && exit 1
+            echo "::warning::build attempt $attempt failed, retrying in $((attempt * 60))s"
+            sleep $((attempt * 60))
+          done
           cp build/app/outputs/flutter-apk/app-release.apk ../unsigned.apk
 
       - name: Check the APK is OmniaRemote
