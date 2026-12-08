@@ -1,0 +1,243 @@
+# OmniaRemote for Android: one APK for phones (arm64 + armv7), derived from build-rustdesk-android
+# in flutter-build.yml (1.5.3). Profile: res/omnia/profile-remote.json, app id it.omniadigital.omniaremote.
+# Signed with the Omnia release key (secrets OMNIA_ANDROID_*). Without it the APK is debug-signed and
+# named "-test": it installs for a trial but can never be updated by the real one, so never ship it.
+# Manual run or push on the work branch: artifact only. Tag "omniaremote-android-*": GitHub release.
+name: OmniaRemote Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["omniaremote"]
+    tags: ["omniaremote-android-*"]
+
+permissions:
+  contents: read
+
+env:
+  RUST_VERSION: "1.75"
+  CARGO_NDK_VERSION: "3.1.2"
+  ANDROID_FLUTTER_VERSION: "3.24.5"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+  VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
+  NDK_VERSION: "r28c"
+  VERSION: "1.5.3"
+  PRODUCT: "OmniaRemote"
+  HAS_SIGNING: ${{ secrets.OMNIA_ANDROID_KEYSTORE != '' }}
+
+jobs:
+  generate-bridge:
+    uses: ./.github/workflows/bridge.yml
+
+  lib:
+    name: lib ${{ matrix.job.target }}
+    needs: [generate-bridge]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        job:
+          - { target: aarch64-linux-android, abi: arm64-v8a, ndk-script: ndk_arm64.sh }
+          - { target: armv7-linux-androideabi, abi: armeabi-v7a, ndk-script: ndk_arm.sh }
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1
+        with:
+          tool-cache: false
+          android: false
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: true
+          swap-storage: false
+
+      - name: Export GitHub Actions cache environment variables
+        uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410 # v6
+        with:
+          script: |
+            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
+            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake curl gcc-multilib git g++ g++-multilib libclang-dev \
+            llvm-dev nasm ninja-build pkg-config wget
+
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          submodules: recursive
+
+      - uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1
+        id: setup-ndk
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          add-to-path: true
+
+      - name: Setup vcpkg with Github Actions binary cache
+        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+        with:
+          vcpkgDirectory: /opt/artifacts/vcpkg
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: false
+
+      - name: Install vcpkg dependencies
+        shell: bash
+        run: |
+          if ! ./flutter/build_android_deps.sh "${{ matrix.job.abi }}"; then
+            find "${VCPKG_ROOT}/" -name "*.log" | while read -r f; do echo "$f:"; cat "$f"; done
+            exit 1
+          fi
+
+      - name: Restore bridge files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bridge-artifact
+          path: ./
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          components: "rustfmt"
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          prefix-key: omnia-android
+          key: ${{ matrix.job.target }}
+
+      - name: Build the library
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          rustup target add ${{ matrix.job.target }}
+          cargo install cargo-ndk --version ${{ env.CARGO_NDK_VERSION }} --locked
+          ./flutter/${{ matrix.job.ndk-script }}
+          mkdir -p out
+          cp ./target/${{ matrix.job.target }}/release/liblibrustdesk.so out/librustdesk.so
+          cp "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$(echo ${{ matrix.job.target }} | sed 's/armv7-linux-androideabi/arm-linux-androideabi/')/libc++_shared.so out/
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: jni-${{ matrix.job.abi }}
+          path: out/
+          if-no-files-found: error
+
+  apk:
+    name: apk
+    needs: [generate-bridge, lib]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          submodules: recursive
+
+      - name: Install Java 17
+        run: sudo apt-get update && sudo apt-get install -y openjdk-17-jdk-headless
+
+      - name: Install flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.ANDROID_FLUTTER_VERSION }}
+
+      - name: Patch flutter
+        run: |
+          cd $(dirname $(dirname $(which flutter)))
+          git apply ${{ github.workspace }}/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff
+
+      - name: Restore bridge files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bridge-artifact
+          path: ./
+
+      - name: Restore native libraries
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: jni-*
+          path: ./jni
+
+      - name: Build the APK (arm64 + armv7)
+        shell: bash
+        env:
+          JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+        run: |
+          export PATH=/usr/lib/jvm/java-17-openjdk-amd64/bin:$PATH
+          for abi in arm64-v8a armeabi-v7a; do
+            mkdir -p ./flutter/android/app/src/main/jniLibs/$abi
+            cp ./jni/jni-$abi/* ./flutter/android/app/src/main/jniLibs/$abi/
+          done
+          sed -i "s/org.gradle.jvmargs=-Xmx1024M/org.gradle.jvmargs=-Xmx2g/g" ./flutter/android/gradle.properties
+          # Build with the debug key; the release key is applied below with apksigner.
+          sed -i "s/signingConfigs.release/signingConfigs.debug/g" ./flutter/android/app/build.gradle
+          cd flutter
+          flutter build apk --release --target-platform android-arm,android-arm64 \
+            --build-number ${{ github.run_number }}
+          cp build/app/outputs/flutter-apk/app-release.apk ../unsigned.apk
+
+      - name: Check the APK is OmniaRemote
+        run: |
+          BT=$(ls -d /usr/local/lib/android/sdk/build-tools/* | sort -V | tail -1)
+          echo "BT=$BT" >> "$GITHUB_ENV"
+          "$BT/aapt2" dump badging unsigned.apk | tee badging.txt | head -3
+          grep -q "package: name='it.omniadigital.omniaremote'" badging.txt
+          grep -q "application-label:'OmniaRemote'" badging.txt
+          unzip -l unsigned.apk | grep -q "lib/arm64-v8a/librustdesk.so"
+          unzip -l unsigned.apk | grep -q "lib/armeabi-v7a/librustdesk.so"
+
+      - name: Sign with the Omnia release key
+        if: env.HAS_SIGNING == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.OMNIA_ANDROID_KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.OMNIA_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.OMNIA_ANDROID_KEY_ALIAS }}
+        run: |
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/omnia.jks"
+          APK="$PRODUCT-$VERSION.apk"
+          "$BT/zipalign" -f -p 4 unsigned.apk aligned.apk
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/omnia.jks" --ks-pass env:KEYSTORE_PASSWORD \
+            --ks-key-alias "$KEY_ALIAS" --out "$APK" aligned.apk
+          "$BT/apksigner" verify --print-certs "$APK" | head -3
+          rm -f "$RUNNER_TEMP/omnia.jks"
+          echo "APK=$APK" >> "$GITHUB_ENV"
+
+      - name: Keep the debug-signed test APK
+        if: env.HAS_SIGNING != 'true'
+        run: |
+          APK="$PRODUCT-$VERSION-test.apk"
+          cp unsigned.apk "$APK"
+          echo "APK=$APK" >> "$GITHUB_ENV"
+
+      - name: SHA-256
+        run: sha256sum "$APK" | tee "$APK.sha256"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: omniaremote-android
+          path: |
+            ${{ env.APK }}
+            ${{ env.APK }}.sha256
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/omniaremote-android-')
+    needs: [apk]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: omniaremote-android
+      - name: Refuse test builds
+        run: |
+          if ls *-test.apk >/dev/null 2>&1; then echo "::error::debug-signed build, not releasing"; exit 1; fi
+      - uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
+        with:
+          files: |
+            OmniaRemote-*.apk
+            OmniaRemote-*.apk.sha256

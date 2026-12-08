@@ -53,8 +53,16 @@ class HomePageState extends State<HomePage> {
       ));
     }
     if (isAndroid && !bind.isOutgoingOnly()) {
-      _chatPageTabIndex = _pages.length;
-      _pages.addAll([ChatPage(type: ChatPageType.mobileMain), ServerPage()]);
+      if (bind.isIncomingOnly()) {
+        // Omnia: the customer opens the app to share the screen, so ID, password and
+        // permissions come first; the chat follows.
+        _pages.add(ServerPage());
+        _chatPageTabIndex = _pages.length;
+        _pages.add(ChatPage(type: ChatPageType.mobileMain));
+      } else {
+        _chatPageTabIndex = _pages.length;
+        _pages.addAll([ChatPage(type: ChatPageType.mobileMain), ServerPage()]);
+      }
     }
     _pages.add(SettingsPage());
   }
