@@ -5,9 +5,13 @@
 //! phone shows «Accetta», waits for the customer's tap, counts the screen frames that arrive,
 //! sends a fixed click and a fixed text, and disconnects. It never stores or forwards frames.
 //!
-//! Configuration (environment): PEER_ID, OMNIA_BOT_TOKEN, RS_HOST (default remote.omniadigital.it),
-//! RS_KEY (server public key), BOT_NAME, BOT_TEXT, CLICK_X/CLICK_Y (prototype only: the real
-//! version takes positions from the phone's demo-ready message), TIMEOUT_SECS.
+//! It asks for the phone's guided demonstration with the code that page shows (ID-CODE): the
+//! phone refuses the connection unless that page is open with that code, and once the user taps
+//! Accept the session can only ask the page to press its button and fill its field (no
+//! coordinates, no text from here).
+//!
+//! Configuration (environment): DEMO_CODE ("<id>-<code>" as shown on the phone), OMNIA_BOT_TOKEN,
+//! RS_HOST (default remote.omniadigital.it), RS_KEY (server public key), BOT_NAME, TIMEOUT_SECS.
 
 use anyhow::{anyhow, bail, Context, Result};
 use base::message_proto::*;
@@ -236,24 +240,27 @@ async fn secure_connection(peer: &str, signed_id_pk: &[u8], key: &str, conn: &mu
     Ok(())
 }
 
-fn mouse(mask: i32, x: i32, y: i32) -> Message {
+fn demo_action(action: &str) -> Message {
     let mut m = Message::new();
-    m.set_mouse_event(MouseEvent { mask, x, y, ..Default::default() });
+    m.set_omnia_demo(OmniaDemo { action: action.to_owned(), ..Default::default() });
     m
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
-    let peer = env("PEER_ID", "");
+    let demo = env("DEMO_CODE", "").replace([' ', '\u{a0}'], "");
+    let (peer, code) = demo.split_once('-').map(|(a, b)| (a.to_owned(), b.to_owned())).unwrap_or_default();
+    if !peer.chars().all(|c| c.is_ascii_digit()) || !code.chars().all(|c| c.is_ascii_digit()) || code.len() != 6 {
+        bail!("DEMO_CODE must be <id>-<6 digits>");
+    }
     let token = env("OMNIA_BOT_TOKEN", "");
     let rs = env("RS_HOST", "remote.omniadigital.it");
     let key = env("RS_KEY", "jBBQauwwA+R4en8gP2AQFpqXtJY9iYvPlOFRLZQalJ8=");
     let name = env("BOT_NAME", "Omnia prova automatica");
-    let text = env("BOT_TEXT", "Prova OmniaRemote");
     let limit = Duration::from_secs(env("TIMEOUT_SECS", "180").parse()?);
     if peer.is_empty() || token.is_empty() {
-        bail!("PEER_ID and OMNIA_BOT_TOKEN are required");
+        bail!("DEMO_CODE and OMNIA_BOT_TOKEN are required");
     }
     let started = Instant::now();
     let (mut conn, signed_id_pk) = reach_peer(&rs, &key, &token, &peer).await?;
@@ -264,8 +271,8 @@ async fn main() -> Result<()> {
     let mut login_sent = false;
     let mut authorized = false;
     let mut frames = 0u64;
-    let (mut width, mut height) = (0i32, 0i32);
-    let mut acted = false;
+    // Demo steps: 0 waiting for frames, 1 tap sent, 2 type sent, 3 done.
+    let mut step = 0;
     let my_id = format!("bot{}", std::process::id());
     loop {
         if started.elapsed() > limit {
@@ -284,6 +291,7 @@ async fn main() -> Result<()> {
                     my_platform: "Linux".to_owned(),
                     version: VERSION.to_owned(),
                     session_id: rand_session(),
+                    omnia_demo: code.clone(),
                     ..Default::default()
                 });
                 conn.send(&out).await?;
@@ -297,11 +305,7 @@ async fn main() -> Result<()> {
                 Some(login_response::Union::Error(e)) => bail!("login refused: {e}"),
                 Some(login_response::Union::PeerInfo(pi)) => {
                     authorized = true;
-                    if let Some(d) = pi.displays.get(pi.current_display as usize) {
-                        width = d.width;
-                        height = d.height;
-                    }
-                    log::info!("step: accepted ({} {}, screen {}x{})", pi.platform, pi.version, width, height);
+                    log::info!("step: accepted ({} {})", pi.platform, pi.version);
                 }
                 _ => {}
             },
@@ -310,30 +314,31 @@ async fn main() -> Result<()> {
                 if frames == 1 {
                     log::info!("step: first screen frame received");
                 }
-                if frames == 30 && !acted {
-                    let x = env("CLICK_X", &(width / 2).to_string()).parse()?;
-                    let y = env("CLICK_Y", &(height / 2).to_string()).parse()?;
-                    // left button down (type 1) and up (type 2); button bits start at 3
-                    conn.send(&mouse(1 | (1 << 3), x, y)).await?;
-                    conn.send(&mouse(2 | (1 << 3), x, y)).await?;
-                    log::info!("step: tapped at {x},{y}");
-                    tokio::time::sleep(Duration::from_millis(800)).await;
-                    let mut out = Message::new();
-                    let mut ke = KeyEvent::new();
-                    ke.set_seq(text.clone());
-                    out.set_key_event(ke);
-                    conn.send(&out).await?;
-                    log::info!("step: typed the demo text");
-                    acted = true;
+                if frames == 30 && step == 0 {
+                    conn.send(&demo_action("tap")).await?;
+                    step = 1;
                 }
-                if acted && frames >= 60 {
-                    log::info!("step: done, {frames} frames received, disconnecting");
-                    let mut out = Message::new();
-                    let mut misc = Misc::new();
-                    misc.set_close_reason("Prova automatica completata".to_owned());
-                    out.set_misc(misc);
-                    let _ = conn.send(&out).await;
-                    return Ok(());
+            }
+            Some(message::Union::OmniaDemo(d)) => {
+                if d.result != "ok" {
+                    bail!("the phone could not do {:?}: {}", d.action, d.result);
+                }
+                match (step, d.action.as_str()) {
+                    (1, "tap") => {
+                        log::info!("step: demo button pressed");
+                        conn.send(&demo_action("type")).await?;
+                        step = 2;
+                    }
+                    (2, "type") => {
+                        log::info!("step: demo field filled, {frames} frames received, disconnecting");
+                        let mut out = Message::new();
+                        let mut misc = Misc::new();
+                        misc.set_close_reason("Prova guidata completata".to_owned());
+                        out.set_misc(misc);
+                        let _ = conn.send(&out).await;
+                        return Ok(());
+                    }
+                    _ => {}
                 }
             }
             Some(message::Union::Misc(m)) => {

@@ -376,6 +376,8 @@ pub struct Connection {
     unauthorized_id: Option<UnauthorizedID>,
     require_2fa: Option<totp_rs::TOTP>,
     awaiting_2fa: bool,
+    // OmniaRemote guided demonstration: set once at login, never cleared for this connection.
+    omnia_demo: bool,
     trusted_device: Option<crate::trusted_devices::host::Attempt>,
     keyboard: bool,
     clipboard: bool,
@@ -572,6 +574,7 @@ impl Connection {
             },
             require_2fa: crate::auth_2fa::get_2fa(None),
             awaiting_2fa: false,
+            omnia_demo: false,
             trusted_device: None,
             // Defer display enumeration until login succeeds. Monitor login replaces this
             // with the primary index returned with the refreshed display snapshot.
@@ -2903,10 +2906,45 @@ impl Connection {
                 return self.handle_authorized_scope_violation(message).await;
             }
         }
+        // OmniaRemote guided demonstration: once accepted, the session can only ask for the
+        // demo page's two actions (and keep the connection alive). Input, clipboard, files,
+        // chat and options from the automatic technician are dropped.
+        if self.omnia_demo
+            && self.authorized
+            && !matches!(msg.union.as_ref(), Some(message::Union::TestDelay(_)))
+        {
+            if let Some(message::Union::OmniaDemo(d)) = msg.union {
+                let result = omnia_demo::action(&d.action);
+                log::info!("Omnia demo action {:?}: {}", d.action, result);
+                let mut out = Message::new();
+                out.set_omnia_demo(OmniaDemo {
+                    action: d.action,
+                    result,
+                    ..Default::default()
+                });
+                self.send(out).await;
+            }
+            return true;
+        }
         // After handling CloseReason messages, proceed to process other message types
         if let Some(message::Union::LoginRequest(lr)) = msg.union {
             if !self.check_login_scope(&lr).await {
                 return false;
+            }
+            if !lr.omnia_demo.is_empty() || self.omnia_demo {
+                // A demo login is only for the phone whose demo page shows that code right now,
+                // and only for screen sharing; anything else is refused without asking the user.
+                if lr.union.is_some() || !omnia_demo::code_matches(&lr.omnia_demo) {
+                    log::warn!("Omnia demo login refused: no demo page open with that code");
+                    self.send_login_error("La prova guidata non è aperta su questo telefono")
+                        .await;
+                    return false;
+                }
+                self.omnia_demo = true;
+                self.keyboard = false;
+                self.clipboard = false;
+                self.audio = false;
+                self.file = false;
             }
             self.awaiting_2fa = false;
             self.trusted_device = None;
@@ -7902,5 +7940,61 @@ mod test {
         // is all three fields, and either of those is someone else's screen to lock.
         assert!(!replaced_by(&conn(3, remote, key(8, "peer")), 2, &mine));
         assert!(!replaced_by(&conn(3, remote, key(7, "other")), 2, &mine));
+    }
+}
+
+/// OmniaRemote guided demonstration (Google Play review). The phone's demo page writes the
+/// local option `omnia-demo` = "<code>|<unix expiry>" while it is open and clears it on close.
+mod omnia_demo {
+    use hbb_common::config::LocalConfig;
+
+    pub const OPTION: &str = "omnia-demo";
+
+    fn current_code() -> Option<String> {
+        let v = LocalConfig::get_option(OPTION);
+        let (code, expiry) = v.split_once('|')?;
+        let expiry: i64 = expiry.parse().ok()?;
+        (!code.is_empty() && expiry > hbb_common::chrono::Utc::now().timestamp())
+            .then(|| code.to_owned())
+    }
+
+    pub fn code_matches(code: &str) -> bool {
+        match current_code() {
+            Some(cur) => {
+                cur.len() == code.len()
+                    && cur
+                        .bytes()
+                        .zip(code.bytes())
+                        .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+                        == 0
+            }
+            None => false,
+        }
+    }
+
+    /// Runs one of the two demo actions on the phone. The Android side acts only on the demo
+    /// page's own button and field, found by their identifiers in the active window.
+    pub fn action(action: &str) -> String {
+        let name = match action {
+            "tap" => "omnia_demo_tap",
+            "type" => "omnia_demo_type",
+            _ => return "unknown action".to_owned(),
+        };
+        if current_code().is_none() {
+            return "demo page closed".to_owned();
+        }
+        #[cfg(target_os = "android")]
+        {
+            match scrap::android::call_main_service_get_by_name(name) {
+                Ok(r) if !r.is_empty() => r,
+                Ok(_) => "no answer".to_owned(),
+                Err(e) => format!("error: {:?}", e),
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = name;
+            "not supported".to_owned()
+        }
     }
 }

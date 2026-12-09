@@ -15,6 +15,7 @@ import '../../models/platform_model.dart';
 import '../../models/server_model.dart';
 import '../../utils/android_documents.dart';
 import 'home_page.dart';
+import 'omnia_demo_page.dart';
 
 const kOmniaAudioCapture = false;
 
@@ -218,6 +219,14 @@ class _ServerPageState extends State<ServerPage> {
                             : ServiceNotRunningNotification(),
                         const ConnectionManager(),
                         const PermissionChecker(),
+                        // OmniaRemote: guided demonstration with the automatic technician.
+                        TextButton.icon(
+                          icon: const Icon(Icons.play_circle_outline),
+                          label: Text(translate('omnia_demo_title')),
+                          onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                  builder: (_) => const OmniaDemoPage())),
+                        ),
                         SizedBox.fromSize(size: const Size(0, 15.0)),
                       ],
                     ),
@@ -527,7 +536,8 @@ class ServerInfo extends StatelessWidget {
                     copyToClipboard(model.serverId.value.text.trim());
                   })
             ]).marginOnly(left: 39, bottom: 10),
-            // Password
+            // Password: hidden when every connection is accepted by a tap (OmniaRemote).
+            if (showOneTime) ...[
             Row(children: [
               const Icon(Icons.lock_outline, color: Colors.grey, size: iconSize)
                   .marginOnly(right: iconMarginRight),
@@ -557,6 +567,7 @@ class ServerInfo extends StatelessWidget {
                           })
                     ])
             ]).marginOnly(left: 40, bottom: 15),
+            ],
             ConnectionStateNotification()
           ],
         ));

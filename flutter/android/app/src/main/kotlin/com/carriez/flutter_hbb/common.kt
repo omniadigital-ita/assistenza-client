@@ -84,6 +84,10 @@ fun isSupportVoiceCall(): Boolean {
 @Volatile
 var openingSystemScreen = false
 
+// Whether MainActivity is on screen (between onStart and onStop).
+@Volatile
+var mainActivityVisible = false
+
 fun requestPermission(context: Context, type: String) {
     openingSystemScreen = true
     XXPermissions.with(context)

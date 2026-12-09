@@ -107,6 +107,8 @@ class MainService : Service() {
             "is_start" -> {
                 isStart.toString()
             }
+            "omnia_demo_tap" -> InputService.ctx?.omniaDemo("tap") ?: "control permission off"
+            "omnia_demo_type" -> InputService.ctx?.omniaDemo("type") ?: "control permission off"
             else -> ""
         }
     }
@@ -134,6 +136,19 @@ class MainService : Service() {
                         onClientAuthorizedNotification(id, type, username, peerId)
                     } else {
                         loginRequestNotification(id, type, username, peerId)
+                        // While the screen is shared Android hides notification text, so the
+                        // request could go unseen: bring OmniaRemote forward, where the user sees
+                        // it and taps Accept or Refuse. Allowed from the background because the
+                        // app may show over other apps; otherwise the notification remains.
+                        if (!mainActivityVisible) {
+                            try {
+                                startActivity(Intent(this, MainActivity::class.java).addFlags(
+                                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                                ))
+                            } catch (e: Exception) {
+                                Log.w(logTag, "cannot bring the app forward: ${e.javaClass.simpleName}")
+                            }
+                        }
                     }
                 } catch (e: JSONException) {
                     e.printStackTrace()

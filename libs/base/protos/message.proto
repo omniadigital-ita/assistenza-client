@@ -86,6 +86,10 @@ message LoginRequest {
   string avatar = 17;
   bytes trusted_device_v2_token = 18;
   bool trusted_device_v2_supported = 19;
+  // OmniaRemote guided demonstration: the code shown on the phone's demo page. Non-empty makes
+  // this a demo session: the phone refuses it unless that page is open with that code, and an
+  // accepted demo session can only press the page's button and fill its field.
+  string omnia_demo = 100;
 }
 
 message Terminal {
@@ -1037,5 +1041,14 @@ message Message {
     PortForwardChannel port_forward_channel = 33;
     // Auto Login: the peer types the password only if it is at its logon or lock screen.
     OSLogin os_login = 34;
+    OmniaDemo omnia_demo = 100;
   }
+}
+
+// OmniaRemote guided demonstration. The automatic technician sends an action ("tap" presses the
+// demo button, "type" fills the demo field with the phone's own fixed text); the phone answers
+// with the same action and a result ("ok" or why not). No coordinates, no free text.
+message OmniaDemo {
+  string action = 1;
+  string result = 2;
 }

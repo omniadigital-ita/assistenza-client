@@ -76,6 +76,53 @@ class InputService : AccessibilityService() {
         var ctx: InputService? = null
         val isOpen: Boolean
             get() = ctx != null
+        // What the guided demonstration writes in the demo field: fixed, never sent by the
+        // automatic technician.
+        const val OMNIA_DEMO_TEXT = "OmniaRemote test OK"
+    }
+
+    /**
+     * OmniaRemote guided demonstration. Acts only on OmniaRemote's own demo page, while it is the
+     * active window: presses the control with identifier omnia_demo_button or fills the one with
+     * identifier omnia_demo_field with OMNIA_DEMO_TEXT. Never a gesture at coordinates, so nothing
+     * that appears on screen in the meantime can receive it.
+     */
+    fun omniaDemo(action: String): String {
+        val root = rootInActiveWindow ?: return "no active window"
+        try {
+            if (root.packageName?.toString() != packageName) return "demo page not in front"
+            val id = when (action) {
+                "tap" -> "omnia_demo_button"
+                "type" -> "omnia_demo_field"
+                else -> return "unknown action"
+            }
+            val node = findByViewId(root, id, 0) ?: return "demo control not found"
+            return when (action) {
+                "tap" -> if (node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) "ok" else "click failed"
+                else -> {
+                    val args = Bundle()
+                    args.putCharSequence(
+                        AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                        OMNIA_DEMO_TEXT
+                    )
+                    node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                    if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) "ok" else "set text failed"
+                }
+            }
+        } catch (e: Exception) {
+            return "error: ${e.javaClass.simpleName}"
+        }
+    }
+
+    private fun findByViewId(node: AccessibilityNodeInfo, id: String, depth: Int): AccessibilityNodeInfo? {
+        if (depth > 40) return null
+        val viewId = node.viewIdResourceName
+        if (viewId == id || viewId?.endsWith(":id/$id") == true) return node
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            findByViewId(child, id, depth + 1)?.let { return it }
+        }
+        return null
     }
 
     private fun notifyInputState() {
@@ -778,9 +825,11 @@ class InputService : AccessibilityService() {
         notifyInputState()
         val info = AccessibilityServiceInfo()
         if (Build.VERSION.SDK_INT >= 33) {
-            info.flags = FLAG_INPUT_METHOD_EDITOR or FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            info.flags = FLAG_INPUT_METHOD_EDITOR or FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+                AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
         } else {
-            info.flags = FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            info.flags = FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+                AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
         }
         setServiceInfo(info)
         fakeEditTextForTextStateCalculation = EditText(this)
