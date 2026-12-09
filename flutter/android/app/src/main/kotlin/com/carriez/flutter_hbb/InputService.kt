@@ -123,18 +123,35 @@ class InputService : AccessibilityService() {
             return when (action) {
                 "tap" -> if (node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) "ok" else "click failed"
                 else -> {
+                    // A Flutter text field takes text from Accessibility only while it has focus:
+                    // tap it first, then set the text on the refreshed node, then check it is there.
+                    if (!node.isFocused) {
+                        node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                        Thread.sleep(600)
+                    }
+                    val field = demoField() ?: return "demo control not found"
                     val args = Bundle()
                     args.putCharSequence(
                         AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
                         OMNIA_DEMO_TEXT
                     )
-                    node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-                    if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) "ok" else "set text failed"
+                    if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+                        return "set text failed"
+                    }
+                    Thread.sleep(500)
+                    if (demoField()?.text?.toString() == OMNIA_DEMO_TEXT) "ok" else "text not applied"
                 }
             }
         } catch (e: Exception) {
             return "error: ${e.javaClass.simpleName}"
         }
+    }
+
+    private fun demoField(): AccessibilityNodeInfo? {
+        val root = rootInActiveWindow ?: return null
+        if (root.packageName?.toString() != packageName) return null
+        val marked = findByViewId(root, "omnia_demo_field", 0) ?: return null
+        return findInside(marked, 0) { it.isEditable }
     }
 
     private fun findInside(

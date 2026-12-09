@@ -294,7 +294,8 @@ impl Run<'_> {
         let mut frames = 0u64;
         // 0 waiting for frames, 1 tap sent, 2 type sent
         let mut step = 0;
-        let my_id = format!("demo{}", std::process::id());
+        // Shown under the name in the phone's request.
+        let my_id = "prova-automatica".to_owned();
         loop {
             if started.elapsed() > self.limit {
                 return fail("timeout", format!("time limit (step {step}, frames {frames})"));
