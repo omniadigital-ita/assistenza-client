@@ -1,0 +1,17 @@
+[package]
+name = "omnia-review-bot"
+version = "0.1.0"
+edition = "2021"
+description = "Headless 'automatic technician' for the OmniaRemote guided demonstration (Google Play review)"
+
+# Standalone: not a member of the client workspace, so it builds without the desktop/codec deps.
+[workspace]
+
+[dependencies]
+hbb_common = { path = "../../libs/hbb_common" }
+base = { path = "../../libs/base" }
+tokio = { version = "1.44", features = ["full"] }
+anyhow = "1.0"
+log = "0.4"
+env_logger = "0.11"
+uuid = { version = "1.16", features = ["v4"] }
