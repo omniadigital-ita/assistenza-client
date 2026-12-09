@@ -315,7 +315,11 @@ impl Run<'_> {
             };
             let Ok(msg) = Message::parse_from_bytes(&bytes) else { continue };
             match msg.union {
-                Some(message::Union::Hash(_)) if !login_sent => {
+                Some(message::Union::Hash(h)) if !login_sent => {
+                    // No login (so no request on screen) unless the phone has the demo page open.
+                    if !h.omnia_demo_open {
+                        return fail("not_open", "the phone has no guided demonstration page open");
+                    }
                     let mut out = Message::new();
                     out.set_login_request(LoginRequest {
                         username: peer.to_owned(),

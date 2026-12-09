@@ -1520,7 +1520,9 @@ impl Connection {
         }
         self.ip = addr.ip().to_string();
         let mut msg_out = Message::new();
-        msg_out.set_hash(self.hash.clone());
+        let mut hash = self.hash.clone();
+        hash.omnia_demo_open = omnia_demo::is_open();
+        msg_out.set_hash(hash);
         self.send(msg_out).await;
         self.get_api_server();
         let mut audit = json!({
@@ -7959,6 +7961,10 @@ mod omnia_demo {
         let expiry: i64 = expiry.parse().ok()?;
         (!code.is_empty() && expiry > hbb_common::chrono::Utc::now().timestamp())
             .then(|| code.to_owned())
+    }
+
+    pub fn is_open() -> bool {
+        current_code().is_some()
     }
 
     pub fn code_matches(code: &str) -> bool {

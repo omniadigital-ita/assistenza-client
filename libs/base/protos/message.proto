@@ -337,6 +337,10 @@ message CursorPosition {
 message Hash {
   string salt = 1;
   string challenge = 2;
+  // OmniaRemote: true while the guided demonstration page is open. The automatic technician
+  // sends its login only when this is set, so devices without that page (older versions, other
+  // clients) never see a request from it.
+  bool omnia_demo_open = 100;
 }
 
 enum ClipboardFormat {
