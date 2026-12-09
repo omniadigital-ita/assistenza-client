@@ -255,7 +255,12 @@ class MainService : Service() {
             ?: applicationContext.filesDir.absolutePath
         FFI.startServer(configPath, homePath, "")
 
-        createForegroundNotification()
+        // OmniaRemote: on Android 14+ the service becomes foreground only once the customer has
+        // granted screen capture (type mediaProjection, see replaceMediaProjection). Until then it is
+        // just bound to the visible activity; there is no idle "specialUse" foreground service.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            createForegroundNotification()
+        }
     }
 
     override fun onDestroy() {
@@ -870,10 +875,6 @@ class MainService : Service() {
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun foregroundServiceType(): Int {
         var serviceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            // Keep a valid FGS type while the unattended host is idle and no capture type is active.
-            serviceType = serviceType or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-        }
         if (mediaProjectionForegroundService) {
             serviceType = serviceType or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
         }
@@ -903,6 +904,13 @@ class MainService : Service() {
         val previousMicrophone = microphoneForegroundService
         mediaProjectionForegroundService = mediaProjectionEnabled
         microphoneForegroundService = microphoneEnabled
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            !mediaProjectionEnabled && !microphoneEnabled) {
+            // Sharing has ended (projection revoked or stopped): leave the foreground, so the app is
+            // not kept alive waiting for connections. The customer starts sharing again from the app.
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            return true
+        }
         return try {
             createForegroundNotification()
             true

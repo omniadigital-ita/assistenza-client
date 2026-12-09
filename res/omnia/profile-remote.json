@@ -20,6 +20,8 @@
     "hide-general-settings": "Y",
     "hide-remote-printer-settings": "Y",
     "hide-help-cards": "Y",
-    "register-device": "N"
+    "register-device": "N",
+    "approve-mode": "click",
+    "enable-lan-discovery": "N"
   }
 }

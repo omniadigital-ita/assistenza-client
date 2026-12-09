@@ -186,6 +186,15 @@ jobs:
             sleep $((attempt * 60))
           done
           cp build/app/outputs/flutter-apk/app-release.apk ../unsigned.apk
+          # Google Play wants an App Bundle: same code, same version code as the APK.
+          for attempt in 1 2 3 4; do
+            if flutter build appbundle --release --target-platform android-arm,android-arm64 \
+                 --build-number ${{ github.run_number }}; then break; fi
+            [ "$attempt" = 4 ] && exit 1
+            echo "::warning::bundle attempt $attempt failed, retrying in $((attempt * 60))s"
+            sleep $((attempt * 60))
+          done
+          cp build/app/outputs/bundle/release/app-release.aab ../unsigned.aab
 
       - name: Check the APK is OmniaRemote
         run: |
@@ -197,6 +206,13 @@ jobs:
           unzip -l unsigned.apk | grep -q "lib/arm64-v8a/librustdesk.so"
           unzip -l unsigned.apk | grep -q "lib/armeabi-v7a/librustdesk.so"
 
+      - name: Permissions and 16 KB page check (report)
+        continue-on-error: true
+        run: |
+          echo "## Permissions in the APK"; "$BT/aapt2" dump permissions unsigned.apk
+          python3 .github/scripts/check_16k.py unsigned.apk || echo "::warning::native libraries not 16 KB aligned"
+          python3 .github/scripts/check_16k.py unsigned.aab || echo "::warning::bundle libraries not 16 KB aligned"
+
       - name: Sign with the Omnia release key
         if: env.HAS_SIGNING == 'true'
         env:
@@ -206,12 +222,22 @@ jobs:
         run: |
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/omnia.jks"
           APK="$PRODUCT-$VERSION.apk"
-          "$BT/zipalign" -f -p 4 unsigned.apk aligned.apk
+          # -P 16: uncompressed native libraries on 16 KB boundaries (Android 15+ devices, Google Play).
+          "$BT/zipalign" -f -P 16 4 unsigned.apk aligned.apk
           "$BT/apksigner" sign --ks "$RUNNER_TEMP/omnia.jks" --ks-pass env:KEYSTORE_PASSWORD \
             --ks-key-alias "$KEY_ALIAS" --out "$APK" aligned.apk
           "$BT/apksigner" verify --print-certs "$APK" | head -3
+          # App Bundle for Play, signed with the same key (Play's upload key = our app signing key).
+          AAB="$PRODUCT-$VERSION.aab"
+          cp unsigned.aab "$AAB"
+          zip -q -d "$AAB" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.EC' 'META-INF/*.MF' || true
+          jarsigner -keystore "$RUNNER_TEMP/omnia.jks" -storetype PKCS12 -storepass:env KEYSTORE_PASSWORD \
+            -sigalg SHA256withRSA -digestalg SHA-256 "$AAB" "$KEY_ALIAS" >/dev/null
+          jarsigner -verify -certs "$AAB" | tail -2
+          keytool -printcert -jarfile "$AAB" | grep -m1 SHA256
           rm -f "$RUNNER_TEMP/omnia.jks"
           echo "APK=$APK" >> "$GITHUB_ENV"
+          echo "AAB=$AAB" >> "$GITHUB_ENV"
 
       - name: Keep the debug-signed test APK
         if: env.HAS_SIGNING != 'true'
@@ -221,7 +247,9 @@ jobs:
           echo "APK=$APK" >> "$GITHUB_ENV"
 
       - name: SHA-256
-        run: sha256sum "$APK" | tee "$APK.sha256"
+        run: |
+          sha256sum "$APK" | tee "$APK.sha256"
+          if [ -n "${AAB:-}" ]; then sha256sum "$AAB" | tee "$AAB.sha256"; fi
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -229,6 +257,16 @@ jobs:
           path: |
             ${{ env.APK }}
             ${{ env.APK }}.sha256
+          if-no-files-found: error
+
+      - name: Upload the App Bundle for Google Play
+        if: env.HAS_SIGNING == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: omniaremote-android-aab
+          path: |
+            ${{ env.AAB }}
+            ${{ env.AAB }}.sha256
           if-no-files-found: error
 
   release:

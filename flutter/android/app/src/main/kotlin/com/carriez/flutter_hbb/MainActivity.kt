@@ -1025,13 +1025,14 @@ class MainActivity : FlutterActivity() {
     override fun onStop() {
         super.onStop()
         val disableFloatingWindow = FFI.getLocalOption("disable-floating-window") == "Y"
-        if (!disableFloatingWindow && MainService.isReady) {
+        if (!disableFloatingWindow && MainService.isReady && !openingSystemScreen) {
             startService(Intent(this, FloatingWindowService::class.java))
         }
     }
 
     override fun onStart() {
         super.onStart()
+        openingSystemScreen = false
         stopService(Intent(this, FloatingWindowService::class.java))
     }
 }

@@ -463,7 +463,7 @@ class InputService : AccessibilityService() {
         } else {
         }
 
-        Log.d(logTag, "onKeyEvent $keyEvent textToCommit:$textToCommit")
+        Log.d(logTag, "onKeyEvent $keyEvent textToCommit:${textToCommit?.length ?: 0} chars")
 
         var ke: KeyEventAndroid? = null
         if (Build.VERSION.SDK_INT < 33 || textToCommit == null) {
@@ -678,7 +678,8 @@ class InputService : AccessibilityService() {
 
         var success = false
 
-        Log.d(logTag, "existing text:$text textToCommit:$textToCommit textSelectionStart:$textSelectionStart textSelectionEnd:$textSelectionEnd")
+        // OmniaRemote: never write the customer's text to the system log, only its length.
+        Log.d(logTag, "existing text:${text?.length ?: 0} chars textToCommit:${textToCommit?.length ?: 0} chars textSelectionStart:$textSelectionStart textSelectionEnd:$textSelectionEnd")
 
         if (textToCommit != null) {
             if ((textSelectionStart == -1) || (textSelectionEnd == -1)) {

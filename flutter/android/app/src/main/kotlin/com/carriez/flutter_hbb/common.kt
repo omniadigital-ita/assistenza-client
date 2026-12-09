@@ -79,7 +79,13 @@ fun isSupportVoiceCall(): Boolean {
     return Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 }
 
+// OmniaRemote: set while a system settings or permission screen is being opened, so the floating
+// window is not shown over Android's consent screens (MainActivity.onStop).
+@Volatile
+var openingSystemScreen = false
+
 fun requestPermission(context: Context, type: String) {
+    openingSystemScreen = true
     XXPermissions.with(context)
         .permission(type)
         .request { _, all ->
@@ -95,6 +101,7 @@ fun requestPermission(context: Context, type: String) {
 }
 
 fun startAction(context: Context, action: String) {
+    openingSystemScreen = true
     try {
         context.startActivity(Intent(action).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

@@ -911,19 +911,27 @@ showInputWarnAlert(FFI ffi) {
       close();
     }
 
+    // OmniaRemote: prominent disclosure required by Google Play before the Accessibility settings.
     return CustomAlertDialog(
-      title: Text(translate("How to get Android input permission?")),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(translate("android_input_permission_tip1")),
-          const SizedBox(height: 10),
-          Text(translate("android_input_permission_tip2")),
-        ],
+      title: Text(translate("omnia_input_disclosure_title")),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(translate("omnia_input_disclosure_1")),
+            const SizedBox(height: 10),
+            Text(translate("omnia_input_disclosure_2")),
+            const SizedBox(height: 10),
+            Text(translate("omnia_input_disclosure_3")),
+            const SizedBox(height: 10),
+            Text(translate("omnia_input_disclosure_4")),
+          ],
+        ),
       ),
       actions: [
-        dialogButton("Cancel", onPressed: close, isOutline: true),
-        dialogButton("Open System Setting", onPressed: submit),
+        dialogButton("omnia_input_disclosure_decline", onPressed: close, isOutline: true),
+        dialogButton("omnia_input_disclosure_accept", onPressed: submit),
       ],
       onSubmit: submit,
       onCancel: close,
