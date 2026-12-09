@@ -16,6 +16,8 @@ import '../../models/server_model.dart';
 import '../../utils/android_documents.dart';
 import 'home_page.dart';
 
+const kOmniaAudioCapture = false;
+
 class ServerPage extends StatefulWidget implements PageShape {
   @override
   final title = translate("Share screen");
@@ -672,6 +674,8 @@ class _PermissionCheckerState extends State<PermissionChecker> {
               enabled: !permissionChangeLocked,
               onTap: _selectFolder,
             ),
+          // OmniaRemote: no audio capture (the app has no RECORD_AUDIO permission).
+          if (kOmniaAudioCapture)
           hasAudioPermission
               ? PermissionRow(translate("Audio Capture"), serverModel.audioOk,
                   serverModel.toggleAudio,

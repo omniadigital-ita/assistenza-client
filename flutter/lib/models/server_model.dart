@@ -763,7 +763,8 @@ class ServerModel with ChangeNotifier {
         _clients[index].incomingVoiceCall = client.incomingVoiceCall;
         if (client.incomingVoiceCall) {
           if (isAndroid) {
-            showVoiceCallDialog(client);
+            // OmniaRemote has no audio (no RECORD_AUDIO): decline voice calls without asking.
+            handleVoiceCall(client, false);
           } else {
             // Has incoming phone call, let's set the window on top.
             Future.delayed(Duration.zero, () {
