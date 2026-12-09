@@ -65,8 +65,8 @@ class _OmniaDemoPageState extends State<OmniaDemoPage> {
               // Once sharing and control are on, the code and the demo controls go to the top,
               // where the automatic technician finds them without scrolling.
               children: ready
-                  ? [..._code(ready), ..._controls(), const Divider(height: 36), ..._steps(model)]
-                  : [..._steps(model), ..._code(ready), ..._controls()],
+                  ? [..._codeSection(ready), ..._controls(), const Divider(height: 36), ..._steps(model)]
+                  : [..._steps(model), ..._codeSection(ready), ..._controls()],
             ),
           ),
         );
@@ -84,7 +84,7 @@ class _OmniaDemoPageState extends State<OmniaDemoPage> {
         const SizedBox(height: 16),
       ];
 
-  List<Widget> _code(bool ready) => [
+  List<Widget> _codeSection(bool ready) => [
         Text(translate('omnia_demo_step_code')),
         const SizedBox(height: 8),
         Center(
