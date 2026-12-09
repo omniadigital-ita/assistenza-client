@@ -292,7 +292,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("omnia_demo_intro", "Con questa pagina puoi provare OmniaRemote con il tecnico automatico di Omnia Digital, senza un tecnico in carne e ossa. Il tecnico automatico può solo premere il pulsante e compilare il campo qui sotto: non può fare altro sul telefono."),
         ("omnia_demo_step_share", "Avvia la condivisione dello schermo"),
         ("omnia_demo_step_control", "Attiva il controllo (Accessibilità)"),
-        ("omnia_demo_step_code", "3. Apri questo indirizzo da un altro dispositivo o dal browser e inserisci il codice:"),
+        ("omnia_demo_step_code", "Apri questo indirizzo da un altro dispositivo o dal browser e inserisci il codice:"),
         ("omnia_demo_enable", "Attiva"),
         ("omnia_demo_controls", "Controlli di prova"),
         ("omnia_demo_button", "Pulsante di prova"),

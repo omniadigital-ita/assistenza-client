@@ -2927,7 +2927,7 @@ impl Connection {
             return true;
         }
         // After handling CloseReason messages, proceed to process other message types
-        if let Some(message::Union::LoginRequest(lr)) = msg.union {
+        if let Some(message::Union::LoginRequest(mut lr)) = msg.union {
             if !self.check_login_scope(&lr).await {
                 return false;
             }
@@ -2941,6 +2941,9 @@ impl Connection {
                     return false;
                 }
                 self.omnia_demo = true;
+                // Login options would apply to the shared video stream (quality, frame rate) and
+                // reach a technician connected at the same time: a demo session sets none.
+                lr.option = Default::default();
                 self.keyboard = false;
                 self.clipboard = false;
                 self.audio = false;

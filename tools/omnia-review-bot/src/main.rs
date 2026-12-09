@@ -299,7 +299,16 @@ impl Run<'_> {
             if started.elapsed() > self.limit {
                 return fail("timeout", format!("time limit (step {step}, frames {frames})"));
             }
-            let Some(res) = conn.next_timeout(5_000).await else { continue };
+            // next_timeout() answers None both on timeout and when the phone closed the
+            // connection: tell them apart, so a closed connection ends the run at once.
+            let res = match tokio::time::timeout(Duration::from_secs(5), conn.next()).await {
+                Err(_) => continue,
+                Ok(Some(res)) => res,
+                Ok(None) => {
+                    let reason = if login_sent && step == 0 && frames == 0 { "declined" } else { "error" };
+                    return fail(reason, "connection closed by the phone");
+                }
+            };
             let bytes = match res {
                 Ok(b) => b,
                 Err(e) => return fail(if login_sent && step == 0 && frames == 0 { "declined" } else { "error" }, format!("connection lost: {e}")),

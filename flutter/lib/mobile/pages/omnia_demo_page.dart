@@ -62,78 +62,79 @@ class _OmniaDemoPageState extends State<OmniaDemoPage> {
             padding: const EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(translate('omnia_demo_intro')),
-                const SizedBox(height: 20),
-                _step(
-                  '1',
-                  translate('omnia_demo_step_share'),
-                  model.isStart,
-                  model.isStart ? null : () => model.toggleService(),
-                ),
-                _step(
-                  '2',
-                  translate('omnia_demo_step_control'),
-                  model.inputOk,
-                  model.inputOk ? null : () => model.toggleInput(),
-                ),
-                const SizedBox(height: 16),
-                Text(translate('omnia_demo_step_code')),
-                const SizedBox(height: 8),
-                Center(
-                  child: SelectableText(
-                    ready ? _fullCode : '—',
-                    style: const TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1.5),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Center(
-                    child: Text(kOmniaDemoUrl,
-                        style: const TextStyle(color: Colors.grey))),
-                const Divider(height: 36),
-                Text(translate('omnia_demo_controls'),
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 12),
-                Semantics(
-                  container: true,
-                  identifier: 'omnia_demo_button',
-                  child: ElevatedButton(
-                    onPressed: () => setState(() => _presses++),
-                    child: Text(translate('omnia_demo_button')),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(_presses == 0
-                    ? translate('omnia_demo_not_pressed')
-                    : '${translate('omnia_demo_pressed')} ($_presses)'),
-                const SizedBox(height: 16),
-                Semantics(
-                  container: true,
-                  identifier: 'omnia_demo_field',
-                  child: TextField(
-                    controller: _field,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    autofillHints: const <String>[],
-                    decoration: InputDecoration(
-                      border: const OutlineInputBorder(),
-                      labelText: translate('omnia_demo_field'),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Text(translate('omnia_demo_privacy'),
-                    style: const TextStyle(color: Colors.grey, fontSize: 13)),
-              ],
+              // Once sharing and control are on, the code and the demo controls go to the top,
+              // where the automatic technician finds them without scrolling.
+              children: ready
+                  ? [..._code(ready), ..._controls(), const Divider(height: 36), ..._steps(model)]
+                  : [..._steps(model), ..._code(ready), ..._controls()],
             ),
           ),
         );
       }),
     );
   }
+
+  List<Widget> _steps(ServerModel model) => [
+        Text(translate('omnia_demo_intro')),
+        const SizedBox(height: 20),
+        _step('1', translate('omnia_demo_step_share'), model.isStart,
+            model.isStart ? null : () => model.toggleService()),
+        _step('2', translate('omnia_demo_step_control'), model.inputOk,
+            model.inputOk ? null : () => model.toggleInput()),
+        const SizedBox(height: 16),
+      ];
+
+  List<Widget> _code(bool ready) => [
+        Text(translate('omnia_demo_step_code')),
+        const SizedBox(height: 8),
+        Center(
+          child: SelectableText(
+            ready ? _fullCode : '—',
+            style: const TextStyle(
+                fontSize: 28, fontWeight: FontWeight.bold, letterSpacing: 1.5),
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Center(
+            child: Text(kOmniaDemoUrl, style: TextStyle(color: Colors.grey))),
+        const SizedBox(height: 20),
+      ];
+
+  List<Widget> _controls() => [
+        Text(translate('omnia_demo_controls'),
+            style: const TextStyle(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 12),
+        Semantics(
+          container: true,
+          identifier: 'omnia_demo_button',
+          child: ElevatedButton(
+            onPressed: () => setState(() => _presses++),
+            child: Text(translate('omnia_demo_button')),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(_presses == 0
+            ? translate('omnia_demo_not_pressed')
+            : '${translate('omnia_demo_pressed')} ($_presses)'),
+        const SizedBox(height: 16),
+        Semantics(
+          container: true,
+          identifier: 'omnia_demo_field',
+          child: TextField(
+            controller: _field,
+            autocorrect: false,
+            enableSuggestions: false,
+            autofillHints: const <String>[],
+            decoration: InputDecoration(
+              border: const OutlineInputBorder(),
+              labelText: translate('omnia_demo_field'),
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+        Text(translate('omnia_demo_privacy'),
+            style: const TextStyle(color: Colors.grey, fontSize: 13)),
+      ];
 
   Widget _step(String n, String text, bool done, VoidCallback? onFix) {
     return Padding(

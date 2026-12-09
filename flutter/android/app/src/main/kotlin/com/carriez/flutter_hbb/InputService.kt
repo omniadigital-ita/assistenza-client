@@ -88,6 +88,17 @@ class InputService : AccessibilityService() {
      * that appears on screen in the meantime can receive it.
      */
     fun omniaDemo(action: String): String {
+        // The page scrolls: a control below the visible area is not in the accessibility tree.
+        // Scroll the page forward a few times until it shows up.
+        for (attempt in 0..4) {
+            val r = omniaDemoOnce(action, attempt < 4)
+            if (r != "scrolled") return r
+            Thread.sleep(400)
+        }
+        return "demo control not found"
+    }
+
+    private fun omniaDemoOnce(action: String, mayScroll: Boolean): String {
         val root = rootInActiveWindow ?: return "no active window"
         try {
             if (root.packageName?.toString() != packageName) return "demo page not in front"
@@ -96,7 +107,14 @@ class InputService : AccessibilityService() {
                 "type" -> "omnia_demo_field"
                 else -> return "unknown action"
             }
-            val marked = findByViewId(root, id, 0) ?: return "demo control not found"
+            val marked = findByViewId(root, id, 0)
+            if (marked == null) {
+                val scroller = if (mayScroll) findInside(root, 0) { it.isScrollable } else null
+                if (scroller != null && scroller.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
+                    return "scrolled"
+                }
+                return "demo control not found"
+            }
             // Flutter puts the identifier on a container around the control: take the control
             // itself, the first clickable (button) or editable (field) node inside it.
             val node = findInside(marked, 0) {
@@ -123,7 +141,7 @@ class InputService : AccessibilityService() {
         node: AccessibilityNodeInfo, depth: Int, ok: (AccessibilityNodeInfo) -> Boolean
     ): AccessibilityNodeInfo? {
         if (ok(node)) return node
-        if (depth > 10) return null
+        if (depth > 40) return null
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
             findInside(child, depth + 1, ok)?.let { return it }

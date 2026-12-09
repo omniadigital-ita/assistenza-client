@@ -97,7 +97,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("omnia_demo_intro", "This page lets you try OmniaRemote with the Omnia Digital automatic technician, without a human technician. The automatic technician can only press the button and fill in the field below: it cannot do anything else on the phone."),
         ("omnia_demo_step_share", "Start screen sharing"),
         ("omnia_demo_step_control", "Enable control (Accessibility)"),
-        ("omnia_demo_step_code", "3. Open this address on another device or in a browser and enter the code:"),
+        ("omnia_demo_step_code", "Open this address on another device or in a browser and enter the code:"),
         ("omnia_demo_enable", "Enable"),
         ("omnia_demo_controls", "Demo controls"),
         ("omnia_demo_button", "Demo button"),
