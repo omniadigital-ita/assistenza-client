@@ -246,113 +246,221 @@ fn demo_action(action: &str) -> Message {
     m
 }
 
+/// Why a run failed, as the API's REASONS list names it: all the website ever shows.
+#[derive(Debug)]
+struct Failure(&'static str, String);
+
+fn fail<T>(reason: &'static str, e: impl std::fmt::Display) -> std::result::Result<T, Failure> {
+    Err(Failure(reason, e.to_string()))
+}
+
+struct Run<'a> {
+    rs: &'a str,
+    key: &'a str,
+    name: &'a str,
+    limit: Duration,
+}
+
+impl Run<'_> {
+    /// One guided demonstration: `demo` is "<id>-<code>" as the phone shows it.
+    async fn demo(&self, demo: &str, token: &str, report: &(dyn Fn(&str) + Sync)) -> std::result::Result<(), Failure> {
+        let demo = demo.replace([' ', '\u{a0}'], "");
+        let Some((peer, code)) = demo.split_once('-') else { return fail("error", "bad code") };
+        if !peer.chars().all(|c| c.is_ascii_digit()) || code.len() != 6 || !code.chars().all(|c| c.is_ascii_digit()) {
+            return fail("error", "bad code");
+        }
+        let started = Instant::now();
+        let (mut conn, signed_id_pk) = match reach_peer(self.rs, self.key, token, peer).await {
+            Ok(v) => v,
+            Err(e) => {
+                let s = e.to_string();
+                let reason = if s.contains("offline") || s.contains("does not exist") || s.contains("ID_NOT_EXIST") || s.contains("OFFLINE") {
+                    "offline"
+                } else if s.contains("refused") {
+                    "refused"
+                } else {
+                    "error"
+                };
+                return fail(reason, s);
+            }
+        };
+        log::info!("step: relay connected");
+        if let Err(e) = secure_connection(peer, &signed_id_pk, self.key, &mut conn).await {
+            return fail("error", e);
+        }
+        log::info!("step: end-to-end encrypted");
+
+        let mut login_sent = false;
+        let mut frames = 0u64;
+        // 0 waiting for frames, 1 tap sent, 2 type sent
+        let mut step = 0;
+        let my_id = format!("demo{}", std::process::id());
+        loop {
+            if started.elapsed() > self.limit {
+                return fail("timeout", format!("time limit (step {step}, frames {frames})"));
+            }
+            let Some(res) = conn.next_timeout(5_000).await else { continue };
+            let bytes = match res {
+                Ok(b) => b,
+                Err(e) => return fail(if login_sent && step == 0 && frames == 0 { "declined" } else { "error" }, format!("connection lost: {e}")),
+            };
+            let Ok(msg) = Message::parse_from_bytes(&bytes) else { continue };
+            match msg.union {
+                Some(message::Union::Hash(_)) if !login_sent => {
+                    let mut out = Message::new();
+                    out.set_login_request(LoginRequest {
+                        username: peer.to_owned(),
+                        my_id: my_id.clone(),
+                        my_name: self.name.to_owned(),
+                        my_platform: "Linux".to_owned(),
+                        version: VERSION.to_owned(),
+                        session_id: rand_session(),
+                        omnia_demo: code.to_owned(),
+                        ..Default::default()
+                    });
+                    if let Err(e) = conn.send(&out).await {
+                        return fail("error", e);
+                    }
+                    login_sent = true;
+                }
+                Some(message::Union::LoginResponse(lr)) => match lr.union {
+                    Some(login_response::Union::Error(e)) if e == "No Password Access" => {
+                        log::info!("step: the phone is asking the user");
+                        report("waiting_accept");
+                    }
+                    Some(login_response::Union::Error(e)) if e.contains("prova guidata") => return fail("not_open", e),
+                    Some(login_response::Union::Error(e)) => return fail("declined", e),
+                    Some(login_response::Union::PeerInfo(pi)) => {
+                        log::info!("step: accepted ({} {})", pi.platform, pi.version);
+                        report("accepted");
+                    }
+                    _ => {}
+                },
+                Some(message::Union::VideoFrame(_)) => {
+                    frames += 1;
+                    if frames == 1 {
+                        log::info!("step: first screen frame received");
+                    }
+                    if frames == 30 && step == 0 {
+                        if let Err(e) = conn.send(&demo_action("tap")).await {
+                            return fail("error", e);
+                        }
+                        step = 1;
+                    }
+                }
+                Some(message::Union::OmniaDemo(d)) => {
+                    if d.result != "ok" {
+                        let reason = if d.result.contains("control permission") { "no_control" } else { "not_open" };
+                        return fail(reason, format!("{:?}: {}", d.action, d.result));
+                    }
+                    match (step, d.action.as_str()) {
+                        (1, "tap") => {
+                            log::info!("step: demo button pressed");
+                            report("button");
+                            if let Err(e) = conn.send(&demo_action("type")).await {
+                                return fail("error", e);
+                            }
+                            step = 2;
+                        }
+                        (2, "type") => {
+                            log::info!("step: demo field filled, {frames} frames received, disconnecting");
+                            report("field");
+                            let mut out = Message::new();
+                            let mut misc = Misc::new();
+                            misc.set_close_reason("Prova guidata completata".to_owned());
+                            out.set_misc(misc);
+                            let _ = conn.send(&out).await;
+                            return Ok(());
+                        }
+                        _ => {}
+                    }
+                }
+                Some(message::Union::Misc(m)) => {
+                    if let Some(misc::Union::CloseReason(r)) = m.union {
+                        return fail(if step == 0 && frames == 0 { "declined" } else { "error" }, format!("closed by the phone: {r}"));
+                    }
+                }
+                Some(message::Union::TestDelay(t)) => {
+                    let mut out = Message::new();
+                    out.set_test_delay(t);
+                    let _ = conn.send(&out).await;
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+fn api_post(url: &str, body: String) -> Option<(i32, String)> {
+    let r = minreq::post(url)
+        .with_header("Content-Type", "application/json")
+        .with_body(body)
+        .with_timeout(10)
+        .send()
+        .ok()?;
+    Some((r.status_code, r.as_str().unwrap_or("").to_owned()))
+}
+
+fn json_str(v: &str, key: &str) -> Option<String> {
+    // The API's answers are flat objects of strings; no JSON crate needed for three fields.
+    let pat = format!("\"{key}\":\"");
+    let start = v.find(&pat)? + pat.len();
+    let end = v[start..].find('"')? + start;
+    Some(v[start..end].to_owned())
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
-    let demo = env("DEMO_CODE", "").replace([' ', '\u{a0}'], "");
-    let (peer, code) = demo.split_once('-').map(|(a, b)| (a.to_owned(), b.to_owned())).unwrap_or_default();
-    if !peer.chars().all(|c| c.is_ascii_digit()) || !code.chars().all(|c| c.is_ascii_digit()) || code.len() != 6 {
-        bail!("DEMO_CODE must be <id>-<6 digits>");
-    }
-    let token = env("OMNIA_BOT_TOKEN", "");
     let rs = env("RS_HOST", "remote.omniadigital.it");
     let key = env("RS_KEY", "jBBQauwwA+R4en8gP2AQFpqXtJY9iYvPlOFRLZQalJ8=");
     let name = env("BOT_NAME", "Omnia prova automatica");
     let limit = Duration::from_secs(env("TIMEOUT_SECS", "180").parse()?);
-    if peer.is_empty() || token.is_empty() {
-        bail!("DEMO_CODE and OMNIA_BOT_TOKEN are required");
-    }
-    let started = Instant::now();
-    let (mut conn, signed_id_pk) = reach_peer(&rs, &key, &token, &peer).await?;
-    log::info!("step: relay connected");
-    secure_connection(&peer, &signed_id_pk, &key, &mut conn).await?;
-    log::info!("step: end-to-end encrypted");
+    let run = Run { rs: &rs, key: &key, name: &name, limit };
 
-    let mut login_sent = false;
-    let mut authorized = false;
-    let mut frames = 0u64;
-    // Demo steps: 0 waiting for frames, 1 tap sent, 2 type sent, 3 done.
-    let mut step = 0;
-    let my_id = format!("bot{}", std::process::id());
+    let api = env("REVIEW_API", "");
+    if api.is_empty() {
+        // One run by hand: DEMO_CODE and OMNIA_BOT_TOKEN.
+        let (demo, token) = (env("DEMO_CODE", ""), env("OMNIA_BOT_TOKEN", ""));
+        if demo.is_empty() || token.is_empty() {
+            bail!("set REVIEW_API for the worker, or DEMO_CODE and OMNIA_BOT_TOKEN for one run");
+        }
+        return run.demo(&demo, &token, &|s| log::info!("state: {s}")).await.map_err(|f| anyhow!("{}: {}", f.0, f.1));
+    }
+
+    // Worker: one run at a time, taken from the API on this host.
+    log::info!("worker started, api {api}");
     loop {
-        if started.elapsed() > limit {
-            bail!("time limit reached (authorized: {authorized}, frames: {frames})");
-        }
-        let Some(res) = conn.next_timeout(5_000).await else { continue };
-        let bytes = res.map_err(|e| anyhow!("connection lost: {e}"))?;
-        let Ok(msg) = Message::parse_from_bytes(&bytes) else { continue };
-        match msg.union {
-            Some(message::Union::Hash(_)) if !login_sent => {
-                let mut out = Message::new();
-                out.set_login_request(LoginRequest {
-                    username: peer.clone(),
-                    my_id: my_id.clone(),
-                    my_name: name.clone(),
-                    my_platform: "Linux".to_owned(),
-                    version: VERSION.to_owned(),
-                    session_id: rand_session(),
-                    omnia_demo: code.clone(),
-                    ..Default::default()
-                });
-                conn.send(&out).await?;
-                login_sent = true;
-                log::info!("step: login requested, waiting for the customer to tap Accept");
+        let next = { let u = format!("{api}/internal/review/next"); tokio::task::spawn_blocking(move || api_post(&u, "{}".into())).await? };
+        let Some((200, body)) = next else {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            continue;
+        };
+        let (Some(id), Some(code), Some(token)) = (json_str(&body, "run"), json_str(&body, "code"), json_str(&body, "token")) else {
+            log::warn!("unexpected answer from the API");
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            continue;
+        };
+        let short = id.chars().take(6).collect::<String>();
+        log::info!("run {short}: start");
+        let state_url = format!("{api}/internal/review/{id}/state");
+        let report = |state: &str| {
+            let (u, b) = (state_url.clone(), format!("{{\"state\":\"{state}\"}}"));
+            std::thread::spawn(move || api_post(&u, b));
+        };
+        let outcome = run.demo(&code, &token, &report).await;
+        let body = match &outcome {
+            Ok(()) => "{\"state\":\"done\"}".to_owned(),
+            Err(f) => {
+                log::warn!("run {short}: failed ({}): {}", f.0, f.1);
+                format!("{{\"state\":\"failed\",\"reason\":\"{}\"}}", f.0)
             }
-            Some(message::Union::LoginResponse(lr)) => match lr.union {
-                Some(login_response::Union::Error(e)) if e == "No Password Access" => {
-                    log::info!("step: the phone is asking the customer");
-                }
-                Some(login_response::Union::Error(e)) => bail!("login refused: {e}"),
-                Some(login_response::Union::PeerInfo(pi)) => {
-                    authorized = true;
-                    log::info!("step: accepted ({} {})", pi.platform, pi.version);
-                }
-                _ => {}
-            },
-            Some(message::Union::VideoFrame(_)) => {
-                frames += 1;
-                if frames == 1 {
-                    log::info!("step: first screen frame received");
-                }
-                if frames == 30 && step == 0 {
-                    conn.send(&demo_action("tap")).await?;
-                    step = 1;
-                }
-            }
-            Some(message::Union::OmniaDemo(d)) => {
-                if d.result != "ok" {
-                    bail!("the phone could not do {:?}: {}", d.action, d.result);
-                }
-                match (step, d.action.as_str()) {
-                    (1, "tap") => {
-                        log::info!("step: demo button pressed");
-                        conn.send(&demo_action("type")).await?;
-                        step = 2;
-                    }
-                    (2, "type") => {
-                        log::info!("step: demo field filled, {frames} frames received, disconnecting");
-                        let mut out = Message::new();
-                        let mut misc = Misc::new();
-                        misc.set_close_reason("Prova guidata completata".to_owned());
-                        out.set_misc(misc);
-                        let _ = conn.send(&out).await;
-                        return Ok(());
-                    }
-                    _ => {}
-                }
-            }
-            Some(message::Union::Misc(m)) => {
-                if let Some(misc::Union::CloseReason(r)) = m.union {
-                    bail!("closed by the phone: {r}");
-                }
-            }
-            Some(message::Union::TestDelay(t)) => {
-                let mut out = Message::new();
-                out.set_test_delay(t);
-                conn.send(&out).await?;
-            }
-            _ => {}
-        }
+        };
+        // Give the progress reports a moment to land before the final state.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let u = state_url.clone();
+        tokio::task::spawn_blocking(move || api_post(&u, body)).await?;
+        log::info!("run {short}: {}", if outcome.is_ok() { "done" } else { "failed" });
     }
 }
 

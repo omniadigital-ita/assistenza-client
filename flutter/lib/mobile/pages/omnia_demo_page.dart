@@ -98,6 +98,7 @@ class _OmniaDemoPageState extends State<OmniaDemoPage> {
                     style: const TextStyle(fontWeight: FontWeight.bold)),
                 const SizedBox(height: 12),
                 Semantics(
+                  container: true,
                   identifier: 'omnia_demo_button',
                   child: ElevatedButton(
                     onPressed: () => setState(() => _presses++),
@@ -110,6 +111,7 @@ class _OmniaDemoPageState extends State<OmniaDemoPage> {
                     : '${translate('omnia_demo_pressed')} ($_presses)'),
                 const SizedBox(height: 16),
                 Semantics(
+                  container: true,
                   identifier: 'omnia_demo_field',
                   child: TextField(
                     controller: _field,

@@ -96,7 +96,12 @@ class InputService : AccessibilityService() {
                 "type" -> "omnia_demo_field"
                 else -> return "unknown action"
             }
-            val node = findByViewId(root, id, 0) ?: return "demo control not found"
+            val marked = findByViewId(root, id, 0) ?: return "demo control not found"
+            // Flutter puts the identifier on a container around the control: take the control
+            // itself, the first clickable (button) or editable (field) node inside it.
+            val node = findInside(marked, 0) {
+                if (action == "tap") it.isClickable else it.isEditable
+            } ?: return "demo control not found"
             return when (action) {
                 "tap" -> if (node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) "ok" else "click failed"
                 else -> {
@@ -112,6 +117,18 @@ class InputService : AccessibilityService() {
         } catch (e: Exception) {
             return "error: ${e.javaClass.simpleName}"
         }
+    }
+
+    private fun findInside(
+        node: AccessibilityNodeInfo, depth: Int, ok: (AccessibilityNodeInfo) -> Boolean
+    ): AccessibilityNodeInfo? {
+        if (ok(node)) return node
+        if (depth > 10) return null
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            findInside(child, depth + 1, ok)?.let { return it }
+        }
+        return null
     }
 
     private fun findByViewId(node: AccessibilityNodeInfo, id: String, depth: Int): AccessibilityNodeInfo? {
