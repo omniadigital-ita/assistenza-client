@@ -364,7 +364,16 @@ impl Run<'_> {
                 }
                 Some(message::Union::OmniaDemo(d)) => {
                     if d.result != "ok" {
-                        let reason = if d.result.contains("control permission") { "no_control" } else { "not_open" };
+                        // Only "the page is not there" means not_open: anything else that goes wrong
+                        // while acting on the page is a plain error, not the reviewer's mistake.
+                        let r = d.result.as_str();
+                        let reason = if r.contains("control permission") {
+                            "no_control"
+                        } else if r == "demo page not in front" || r == "demo control not found" || r == "no active window" {
+                            "not_open"
+                        } else {
+                            "error"
+                        };
                         return fail(reason, format!("{:?}: {}", d.action, d.result));
                     }
                     match (step, d.action.as_str()) {

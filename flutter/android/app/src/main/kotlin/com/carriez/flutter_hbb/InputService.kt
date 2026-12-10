@@ -138,8 +138,14 @@ class InputService : AccessibilityService() {
                     if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
                         return "set text failed"
                     }
-                    Thread.sleep(500)
-                    if (demoField()?.text?.toString() == OMNIA_DEMO_TEXT) "ok" else "text not applied"
+                    // Flutter updates the accessibility tree asynchronously, later still when the
+                    // keyboard has just opened and the page is laid out again: wait for the text
+                    // for up to 4 seconds before calling it not applied.
+                    for (i in 0 until 16) {
+                        Thread.sleep(250)
+                        if (demoField()?.text?.toString() == OMNIA_DEMO_TEXT) return "ok"
+                    }
+                    "text not applied"
                 }
             }
         } catch (e: Exception) {
