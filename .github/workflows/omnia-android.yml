@@ -1,5 +1,5 @@
 # OmniaRemote for Android: one APK for phones (arm64 + armv7), derived from build-rustdesk-android
-# in flutter-build.yml (1.5.3). Profile: res/omnia/profile-remote.json, app id it.omniadigital.omniaremote.
+# in flutter-build.yml (1.5.3). Profile: res/omnia/profile-android.json (TLS only), app id it.omniadigital.omniaremote.
 # Signed with the Omnia release key (secrets OMNIA_ANDROID_*). Without it the APK is debug-signed and
 # named "-test": it installs for a trial but can never be updated by the real one, so never ship it.
 # Manual run or push on the work branch: artifact only. Tag "omniaremote-android-*": GitHub release.

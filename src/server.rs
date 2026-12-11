@@ -263,7 +263,13 @@ pub async fn create_tcp_connection(
 /// Separate so it can be raced against the connection's eviction.
 async fn identity_handshake(stream: &mut Stream, secure: bool) -> ResultType<()> {
     let (sk, pk) = Config::get_key_pair();
-    if secure && pk.len() == sign::PUBLICKEYBYTES && sk.len() == sign::SECRETKEYBYTES {
+    let keyed = secure && pk.len() == sign::PUBLICKEYBYTES && sk.len() == sign::SECRETKEYBYTES;
+    // TLS-only (Android): the session must get its own key; one that would run in clear between
+    // the relay and the technician is refused rather than started.
+    if crate::tls_only() && !keyed {
+        bail!("Handshake refused: the session would not be encrypted");
+    }
+    if keyed {
         let mut sk_ = [0u8; sign::SECRETKEYBYTES];
         sk_[..].copy_from_slice(&sk);
         let sk = sign::SecretKey(sk_);
@@ -334,11 +340,17 @@ async fn identity_handshake(stream: &mut Stream, secure: bool) -> ResultType<()>
                         } else if pk.asymmetric_value.is_empty() {
                             Config::set_key_confirmed(false);
                             log::info!("Force to update pk");
+                            if crate::tls_only() {
+                                bail!("Handshake failed: no session key from peer");
+                            }
                         } else {
                             bail!("Handshake failed: invalid public sign key length from peer");
                         }
                     } else {
                         log::error!("Handshake failed: invalid message type");
+                        if crate::tls_only() {
+                            bail!("Handshake failed: no session key from peer");
+                        }
                     }
                 } else {
                     bail!("Handshake failed: invalid message format");
@@ -407,11 +419,9 @@ async fn create_relay_connection_(
     // The proxy's address family does not constrain the relay target.
     let relay_server = crate::check_port(relay_server, RELAY_PORT);
     let use_ws_proxy = Config::is_proxy() && is_ws_endpoint(&check_ws(&relay_server));
-    let mut stream = socket_client::connect_tcp(
-        socket_client::ipv4_to_ipv6(relay_server, ipv4 || use_ws_proxy),
-        CONNECT_TIMEOUT,
-    )
-    .await?;
+    let target = socket_client::ipv4_to_ipv6(relay_server, ipv4 || use_ws_proxy);
+    crate::ensure_tls(&target)?;
+    let mut stream = socket_client::connect_tcp(target, CONNECT_TIMEOUT).await?;
     let mut msg_out = RendezvousMessage::new();
     let licence_key = crate::get_key(true).await;
     msg_out.set_request_relay(RequestRelay {

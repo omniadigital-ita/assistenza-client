@@ -693,6 +693,12 @@ impl Drop for CheckTestNatType {
 }
 
 pub fn test_nat_type() {
+    if tls_only() {
+        // Both the NAT test and the IPv6 probe (STUN servers of others) go outside TLS; with
+        // everything relayed over WebSocket they would not be used anyway.
+        Config::set_nat_type(NatType::SYMMETRIC as _);
+        return;
+    }
     test_ipv6_sync();
     use std::sync::atomic::{AtomicBool, Ordering};
     std::thread::spawn(move || {
@@ -2513,8 +2519,36 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 /// get OmniaRemote for occasional customers: same server and key, nothing sent to the API.
 #[cfg(windows)]
 const OMNIA_PROFILE: &str = include_str!("../res/omnia/profile.json");
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "android")))]
 const OMNIA_PROFILE: &str = include_str!("../res/omnia/profile-remote.json");
+/// Android: as profile-remote, plus everything over WebSocket on TLS (see [`tls_only`]).
+#[cfg(target_os = "android")]
+const OMNIA_PROFILE: &str = include_str!("../res/omnia/profile-android.json");
+
+/// OmniaRemote Android sends nothing outside TLS: registration, presence, the relay and the
+/// session all go over WebSocket on TLS to our server, whose certificate must verify. A path
+/// that would go out otherwise (UDP, direct or LAN connections, punch holes, WebRTC, STUN, the
+/// NAT test) is not taken, and without TLS the phone stays offline: there is no fallback.
+/// This is what Google Play's "data encrypted in transit" declaration rests on.
+#[inline]
+pub fn tls_only() -> bool {
+    cfg!(target_os = "android")
+}
+
+/// Fails unless `target` would be reached over WebSocket on TLS, when [`tls_only`].
+pub fn ensure_tls(target: &str) -> ResultType<()> {
+    if tls_only() {
+        tls_target_ok(target, &hbb_common::websocket::check_ws(target))?;
+    }
+    Ok(())
+}
+
+fn tls_target_ok(target: &str, url: &str) -> ResultType<()> {
+    if !url.starts_with("wss://") || hbb_common::config::allow_insecure_tls_fallback() {
+        bail!("refused: {} would not go over TLS", target);
+    }
+    Ok(())
+}
 
 pub fn load_custom_client() {
     match serde_json::from_str::<std::collections::HashMap<String, serde_json::Value>>(
@@ -3096,6 +3130,15 @@ pub fn is_valid_untrusted_peer_id(id: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tls_only_targets_must_be_wss() {
+        assert!(super::tls_target_ok("remote.omniadigital.it:21116", "wss://remote.omniadigital.it/ws/id").is_ok());
+        assert!(super::tls_target_ok("remote.omniadigital.it:21117", "wss://remote.omniadigital.it/ws/relay").is_ok());
+        // Plain WebSocket (an IP target, or api-server not https) and raw TCP are refused.
+        assert!(super::tls_target_ok("10.0.0.135:21116", "ws://10.0.0.135:21118").is_err());
+        assert!(super::tls_target_ok("remote.omniadigital.it:21116", "remote.omniadigital.it:21116").is_err());
+    }
+
     use super::*;
     use hbb_common::tokio::{
         self,
