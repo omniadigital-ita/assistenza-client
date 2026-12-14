@@ -32,7 +32,10 @@ extern "C" bool IsCanPostEvent(bool prompt) {
     #ifdef NO_InputMonitoringAuthStatus
     return false;
     #else
-    if (@available(macOS 10.15, *)) {
+    // Same version guard as InputMonitoringAuthStatus below: @available needs
+    // ___isPlatformVersionAtLeast from compiler-rt, which the Rust link does not bring in when the
+    // check survives (x86_64 targets 10.14; arm64 starts at 11, where it is folded away).
+    if (floor(NSAppKitVersionNumber) >= NSAppKitVersionNumber10_15) {
         bool res = CGPreflightPostEventAccess();
         if (!res && prompt) {
             CGRequestPostEventAccess();
