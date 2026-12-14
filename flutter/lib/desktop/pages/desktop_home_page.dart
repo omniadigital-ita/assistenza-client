@@ -1317,7 +1317,7 @@ class _OmniaMacPermissionsState extends State<OmniaMacPermissions> {
   }
 }
 
-/// Omnia: OmniaRemote for Linux (no service, no tray icon). On Wayland the desktop asks the
+/// Omnia: OmniaRemote/OmniaAssistenza for Linux, receive-only. On Wayland the desktop asks the
 /// customer at every session to share the screen and allow remote control: say so before the
 /// system dialog appears, in words the customer will recognise. Always offer a visible way out.
 class OmniaLinuxHelp extends StatelessWidget {
@@ -1325,7 +1325,10 @@ class OmniaLinuxHelp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final wayland = bind.mainCurrentIsWayland();
+    // The hint is for the occasional customer who accepts with a click (OmniaRemote). The
+    // contract client (OmniaAssistenza) is reached with the permanent password, unattended.
+    final wayland = bind.mainCurrentIsWayland() &&
+        bind.mainGetOptionSync(key: kOptionApproveMode) == 'click';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

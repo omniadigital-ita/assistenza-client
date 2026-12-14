@@ -113,11 +113,16 @@ static void my_application_activate(GApplication* application) {
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
   gtk_window_set_decorated(window, FALSE);
   // try setting icon for rustdesk, which uses the system cache
-  // Omnia: the OmniaRemote package installs its icon as "omniaremote".
+  // Omnia: each package installs its icon under its executable name (omniaremote for occasional
+  // customers, omniaassistenza for contract PCs, see res/omnia/linux/repack-deb.sh).
+  const gchar* omnia_name = g_get_prgname();
+  if (omnia_name == NULL) omnia_name = "omniaremote";
+  const gchar* omnia_title =
+      g_strcmp0(omnia_name, "omniaassistenza") == 0 ? "Omnia Assistenza" : "OmniaRemote";
   GtkIconTheme* theme = gtk_icon_theme_get_default();
   gint icons[4] = {256, 128, 64, 32};
   for (int i = 0; i < 4; i++) {
-    GdkPixbuf* icon = gtk_icon_theme_load_icon(theme, "omniaremote", icons[i], GTK_ICON_LOOKUP_NO_SVG, NULL);
+    GdkPixbuf* icon = gtk_icon_theme_load_icon(theme, omnia_name, icons[i], GTK_ICON_LOOKUP_NO_SVG, NULL);
     if (icon != nullptr) {
       gtk_window_set_icon(window, icon);
     }
@@ -143,11 +148,11 @@ static void my_application_activate(GApplication* application) {
   if (use_header_bar) {
     GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
     gtk_widget_show(GTK_WIDGET(header_bar));
-    gtk_header_bar_set_title(header_bar, "OmniaRemote");
+    gtk_header_bar_set_title(header_bar, omnia_title);
     gtk_header_bar_set_show_close_button(header_bar, TRUE);
     gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
   } else {
-    gtk_window_set_title(window, "OmniaRemote");
+    gtk_window_set_title(window, omnia_title);
   }
 
   // auto bdw = bitsdojo_window_from(window); // <--- add this line

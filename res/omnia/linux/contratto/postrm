@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+case "$1" in
+	remove)
+		[ -d /run/systemd/system ] && systemctl daemon-reload >/dev/null 2>&1 || true
+		;;
+	purge)
+		# ID and permanent password of this PC.
+		rm -rf /root/.config/omniaassistenza
+		;;
+esac
+exit 0

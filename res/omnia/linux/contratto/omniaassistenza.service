@@ -1,0 +1,21 @@
+# Omnia Digital Assistenza, accesso non presidiato (PC con contratto). The root service starts the
+# "--server" process in the active desktop session; both are found by the app name in lower case
+# (src/platform/linux.rs), which is why the executable is called omniaassistenza.
+[Unit]
+Description=Omnia Digital Assistenza
+Requires=network.target
+After=systemd-user-sessions.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/omniaassistenza --service
+# Stops --server and --tray too (as upstream res/rustdesk.service).
+ExecStop=/usr/bin/pkill -f "omniaassistenza --"
+KillMode=mixed
+TimeoutStopSec=30
+User=root
+LimitNOFILE=100000
+Environment="PULSE_LATENCY_MSEC=60" "PIPEWIRE_LATENCY=1024/48000"
+
+[Install]
+WantedBy=multi-user.target

@@ -1,9 +1,12 @@
-# OmniaRemote for Linux, Debian family (Ubuntu, Debian, Mint), x86_64. Derived from
+# Omnia packages for Linux, Debian family (Ubuntu, Debian, Mint), x86_64:
+# - OmniaRemote (variant remote): occasional customers, profile-remote.json, no service;
+# - OmniaAssistenza (variant contratto): PCs under contract, profile.json via the omnia-contract
+#   feature, permanent service, installed by the technician (Remote repo, install-omnia-linux.sh).
+# Derived from
 # build-rustdesk-linux in flutter-build.yml (1.5.3): same Ubuntu 18.04 container (glibc 2.27, so the
-# package runs on every supported Ubuntu/Debian), same vcpkg, Rust and Flutter. Profile:
-# res/omnia/profile-remote.json, compiled into the binary (occasional customers).
-# The stock .deb from build.py is then repackaged by res/omnia/linux/repack-deb.sh: OmniaRemote
-# name and icon, no permanent service.
+# package runs on every supported Ubuntu/Debian), same vcpkg, Rust and Flutter. The profile is
+# compiled into the binary; the stock .deb from build.py is then repackaged by
+# res/omnia/linux/repack-deb.sh (own name, paths and icon; service only for contratto).
 # Manual run or push to the work branch: artifact only. Tag "omniaremote-linux-*": also a GitHub release.
 name: OmniaRemote Linux
 
@@ -29,9 +32,15 @@ jobs:
     uses: ./.github/workflows/bridge.yml
 
   build:
-    name: linux x86_64
+    name: linux x86_64 ${{ matrix.variant.name }}
     needs: [generate-bridge]
     runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        variant:
+          - { name: remote, product: OmniaRemote, pkg: omniaremote, features: "hwcodec,flutter,unix-file-copy-paste" }
+          - { name: contratto, product: OmniaAssistenza, pkg: omniaassistenza, features: "hwcodec,flutter,unix-file-copy-paste,omnia-contract" }
     steps:
       - name: Export GitHub Actions cache environment variables
         uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410 # v6
@@ -107,7 +116,7 @@ jobs:
           path: ./
 
       - uses: rustdesk-org/run-on-arch-action@d3fcfbb632b84cf7f6bc772bfaaa2c2f4f8789a8 # no release tag; commit 2026-05-26
-        name: Build OmniaRemote
+        name: Build ${{ matrix.variant.product }}
         with:
           arch: x86_64
           distro: ubuntu18.04
@@ -166,7 +175,7 @@ jobs:
             """ > ~/.cargo/config
             pushd /workspace
             export VCPKG_ROOT=/opt/artifacts/vcpkg
-            cargo build --locked --lib --features hwcodec,flutter,unix-file-copy-paste --release
+            cargo build --locked --lib --features ${{ matrix.variant.features }} --release
             rm -rf target/release/deps target/release/build
             rm -rf ~/.cargo
 
@@ -186,25 +195,37 @@ jobs:
             python3 ./build.py --flutter --skip-cargo
             ls -l rustdesk-*.deb
 
-      - name: Repackage as OmniaRemote
+      - name: Repackage as ${{ matrix.variant.product }}
+        env:
+          VARIANT: ${{ matrix.variant.name }}
+          PRODUCT: ${{ matrix.variant.product }}
+          PKG: ${{ matrix.variant.pkg }}
         run: |
-          DEB="OmniaRemote-${VERSION}-x86_64.deb"
-          bash res/omnia/linux/repack-deb.sh "rustdesk-${VERSION}.deb" "$DEB"
-          dpkg-deb -I "$DEB"
+          DEB="${PRODUCT}-${VERSION}-x86_64.deb"
+          bash res/omnia/linux/repack-deb.sh "$VARIANT" "rustdesk-${VERSION}.deb" "$DEB"
           dpkg-deb -c "$DEB"
-          # No permanent service, no autostart, no maintainer scripts, nothing in RustDesk's paths.
-          if dpkg-deb -c "$DEB" | grep -E 'systemd|\.service|autostart|polkit|usr/share/rustdesk|usr/bin/rustdesk'; then
-            echo "::error::$DEB ships a service or RustDesk paths"; exit 1
+          # Never RustDesk's paths; nothing autostarts from the desktop session.
+          if dpkg-deb -c "$DEB" | grep -E 'autostart|polkit|usr/share/rustdesk|usr/bin/rustdesk'; then
+            echo "::error::$DEB ships RustDesk paths or an autostart"; exit 1
           fi
           C=$(mktemp -d); dpkg-deb -e "$DEB" "$C"
-          if ls "$C" | grep -E 'inst|rm'; then echo "::error::maintainer scripts present"; exit 1; fi
-          dpkg-deb -c "$DEB" | grep -q 'usr/lib/omniaremote/omniaremote$' || { echo "::error::executable missing"; exit 1; }
-          dpkg-deb -c "$DEB" | grep -q 'usr/bin/omniaremote -> ../lib/omniaremote/omniaremote' || { echo "::error::launcher link missing"; exit 1; }
-          # The OmniaRemote profile must be compiled in.
+          if [ "$VARIANT" = remote ]; then
+            # Occasional customers: no service, no maintainer scripts.
+            if dpkg-deb -c "$DEB" | grep -E 'systemd|\.service'; then echo "::error::$DEB ships a service"; exit 1; fi
+            if ls "$C" | grep -E 'inst|rm'; then echo "::error::maintainer scripts present"; exit 1; fi
+          else
+            dpkg-deb -c "$DEB" | grep -q 'usr/lib/systemd/system/omniaassistenza.service$' || { echo "::error::service missing"; exit 1; }
+            grep -q 'systemctl enable omniaassistenza.service' "$C/postinst" || { echo "::error::postinst does not enable the service"; exit 1; }
+          fi
+          dpkg-deb -c "$DEB" | grep -q "usr/lib/$PKG/$PKG\$" || { echo "::error::executable missing"; exit 1; }
+          dpkg-deb -c "$DEB" | grep -q "usr/bin/$PKG -> ../lib/$PKG/$PKG" || { echo "::error::launcher link missing"; exit 1; }
+          # The right profile must be compiled in.
           X=$(mktemp -d); dpkg-deb -x "$DEB" "$X"
-          grep -q 'remote.omniadigital.it' "$X/usr/lib/omniaremote/lib/librustdesk.so" || { echo "::error::OmniaRemote profile not compiled in"; exit 1; }
+          LIB="$X/usr/lib/$PKG/lib/librustdesk.so"
+          grep -q 'remote.omniadigital.it' "$LIB" || { echo "::error::Omnia profile not compiled in"; exit 1; }
+          grep -q "\"app-name\": \"$PRODUCT\"" "$LIB" || { echo "::error::profile is not $PRODUCT"; exit 1; }
           # glibc floor: must run on Ubuntu 22.04 (2.35) and Debian 12 (2.36).
-          objdump -T "$X/usr/lib/omniaremote/lib/librustdesk.so" "$X/usr/lib/omniaremote/omniaremote" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1 | tee /dev/stderr \
+          objdump -T "$LIB" "$X/usr/lib/$PKG/$PKG" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1 | tee /dev/stderr \
             | awk -F_ '{ split($2,v,"."); if (v[1]>2 || (v[1]==2 && v[2]>35)) { print "::error::needs " $0; exit 1 } }'
           sha256sum "$DEB" | tee "$DEB.sha256"
           echo "DEB=$DEB" >> "$GITHUB_ENV"
@@ -212,7 +233,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: omniaremote-linux-x86_64
+          name: omnia-linux-${{ matrix.variant.name }}-x86_64
           path: |
             ${{ env.DEB }}
             ${{ env.DEB }}.sha256
@@ -227,10 +248,10 @@ jobs:
     steps:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          pattern: omniaremote-linux-*
+          pattern: omnia-linux-*
           merge-multiple: true
       - uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         with:
           files: |
-            OmniaRemote-*.deb
-            OmniaRemote-*.deb.sha256
+            Omnia*.deb
+            Omnia*.deb.sha256

@@ -46,6 +46,9 @@ unix-file-copy-paste = [
     "clipboard/unix-file-copy-paste",
 ]
 screencapturekit = ["cpal/screencapturekit"]
+# Omnia: build the contract client (OmniaAssistenza, res/omnia/profile.json) on a platform other
+# than Windows, where it is already the default. Used by the Linux unattended package.
+omnia-contract = []
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 

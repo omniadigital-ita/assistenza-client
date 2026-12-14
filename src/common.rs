@@ -2511,9 +2511,10 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 /// custom.txt next to the executable is ignored: nothing outside the binary changes the profile.
 /// Windows keeps the contract profile (OmniaAssistenza, telemetry to the API); the other platforms
 /// get OmniaRemote for occasional customers: same server and key, nothing sent to the API.
-#[cfg(windows)]
+/// The `omnia-contract` feature gives the contract profile elsewhere too (Linux unattended package).
+#[cfg(any(windows, feature = "omnia-contract"))]
 const OMNIA_PROFILE: &str = include_str!("../res/omnia/profile.json");
-#[cfg(not(windows))]
+#[cfg(not(any(windows, feature = "omnia-contract")))]
 const OMNIA_PROFILE: &str = include_str!("../res/omnia/profile-remote.json");
 
 pub fn load_custom_client() {

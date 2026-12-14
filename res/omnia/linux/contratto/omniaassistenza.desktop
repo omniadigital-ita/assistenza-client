@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Omnia Assistenza
+GenericName=Assistenza remota
+Comment=Assistenza remota di Omnia Digital (clienti con contratto)
+Exec=omniaassistenza
+Icon=omniaassistenza
+Terminal=false
+Type=Application
+StartupNotify=true
+Categories=Network;RemoteAccess;GTK;
+Keywords=assistenza;omnia;remote;
+StartupWMClass=omniaassistenza
