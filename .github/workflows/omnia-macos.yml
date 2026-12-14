@@ -89,7 +89,20 @@ jobs:
 
       - name: Install build runtime
         run: |
-          brew install llvm create-dmg
+          if [ "${{ matrix.job.os }}" = macos-15-intel ]; then
+            # Homebrew stopped building bottles for Intel macs (September 2026): llvm and eleven
+            # dependencies would build from source for hours (2026-12-14: job stuck 2 h here).
+            # bindgen takes libclang from the image's LLVM or from Xcode; create-dmg is a script.
+            export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+            brew install --ignore-dependencies create-dmg
+            for p in "$(brew --prefix llvm@18 2>/dev/null)/lib" "$(brew --prefix llvm 2>/dev/null)/lib" \
+                     "$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib" \
+                     /Library/Developer/CommandLineTools/usr/lib; do
+              if [ -f "$p/libclang.dylib" ]; then echo "LIBCLANG_PATH=$p" | tee -a "$GITHUB_ENV"; break; fi
+            done
+          else
+            brew install llvm create-dmg
+          fi
           command -v pkg-config >/dev/null || brew install pkg-config
 
       - name: Install NASM 2.16 (as upstream; NASM 3 breaks aom)
