@@ -1,9 +1,15 @@
 #!/bin/sh
 # Omnia Digital Assistenza: permanent service, enabled at boot (PC con contratto).
 set -e
+# On upgrade ($2 = previous version) the service comes back only if it was enabled: a technician
+# who disabled it on purpose keeps it disabled.
 if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
 	systemctl daemon-reload
-	systemctl enable omniaassistenza.service >/dev/null 2>&1
-	systemctl restart omniaassistenza.service
+	if [ -z "$2" ]; then
+		systemctl enable omniaassistenza.service >/dev/null 2>&1
+		systemctl start omniaassistenza.service
+	elif systemctl -q is-enabled omniaassistenza.service; then
+		systemctl start omniaassistenza.service
+	fi
 fi
 exit 0

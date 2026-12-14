@@ -1327,8 +1327,9 @@ class OmniaLinuxHelp extends StatelessWidget {
   Widget build(BuildContext context) {
     // The hint is for the occasional customer who accepts with a click (OmniaRemote). The
     // contract client (OmniaAssistenza) is reached with the permanent password, unattended.
-    final wayland = bind.mainCurrentIsWayland() &&
+    final occasional =
         bind.mainGetOptionSync(key: kOptionApproveMode) == 'click';
+    final wayland = bind.mainCurrentIsWayland() && occasional;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1357,11 +1358,16 @@ class OmniaLinuxHelp extends StatelessWidget {
               ],
             ),
           ),
+        if (!occasional)
+          // Contract client: closing the window leaves the permanent service running.
+          const Text('Il servizio di assistenza resta attivo anche a finestra chiusa.',
+                  style: TextStyle(fontSize: 12, height: 1.4))
+              .marginOnly(top: 16),
         Align(
           alignment: Alignment.centerRight,
           child: OutlinedButton(
             onPressed: () => exit(0),
-            child: const Text('Esci'),
+            child: Text(occasional ? 'Esci' : 'Chiudi finestra'),
           ),
         ).marginOnly(top: 14),
       ],

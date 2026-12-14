@@ -20,6 +20,7 @@
     "hide-security-settings": "Y",
     "hide-general-settings": "Y",
     "hide-remote-printer-settings": "Y",
-    "hide-help-cards": "Y"
+    "hide-help-cards": "Y",
+    "verification-method": "use-permanent-password"
   }
 }

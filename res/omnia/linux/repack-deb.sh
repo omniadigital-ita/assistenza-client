@@ -88,7 +88,10 @@ fields = [
     ('Maintainer', 'Omnia Digital Srl <supporto@omniadigital.it>'),
     ('Homepage', 'https://remote.omniadigital.it'),
     # videoconvert (Wayland capture, libs/scrap/src/wayland/pipewire.rs) is in plugins-base.
-    ('Depends', keep['Depends'] + ', gstreamer1.0-plugins-base'),
+    # The service starts --server in the desktop session through sudo and stops it with pkill
+    # (src/platform/linux.rs): Debian does not always have sudo.
+    ('Depends', keep['Depends'] + ', gstreamer1.0-plugins-base'
+        + (', sudo, procps, systemd' if name == 'omniaassistenza' else '')),
     ('Recommends', keep.get('Recommends', '')),
     ('Description', summary + '\n' + long),
 ]
