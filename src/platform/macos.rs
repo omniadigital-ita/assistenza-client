@@ -103,6 +103,8 @@ extern "C" {
     fn AXIsProcessTrustedWithOptions(options: CFDictionaryRef) -> BOOL;
     fn InputMonitoringAuthStatus(_: BOOL) -> BOOL;
     fn IsCanScreenRecording(_: BOOL) -> BOOL;
+    fn IsCanPostEvent(_: BOOL) -> BOOL;
+    fn minorVersion() -> u32;
     fn CanUseNewApiForScreenCaptureCheck() -> BOOL;
     fn MacCheckAdminAuthorization() -> BOOL;
     fn MacGetModeNum(display: u32, numModes: *mut u32) -> BOOL;
@@ -125,8 +127,28 @@ pub fn major_version() -> u32 {
     unsafe { majorVersion() }
 }
 
+/// Can the remote side drive mouse and keyboard? True with either the Accessibility switch (up to
+/// macOS 27.2 it also grants event posting) or the event-posting permission alone (macOS 27.3
+/// files it under "System & App Protection Override" for apps that are not assistive technology).
+/// The prompt follows the same split: 27.3 and later ask for event posting, earlier versions keep
+/// the Accessibility prompt they have always shown.
 pub fn is_process_trusted(prompt: bool) -> bool {
-    autoreleasepool(|| unsafe_is_process_trusted(prompt))
+    if autoreleasepool(|| unsafe_is_process_trusted(false)) || is_can_post_event(false) {
+        return true;
+    }
+    if prompt {
+        let (major, minor) = unsafe { (majorVersion(), minorVersion()) };
+        if major > 27 || (major == 27 && minor >= 3) {
+            is_can_post_event(true);
+        } else {
+            autoreleasepool(|| unsafe_is_process_trusted(true));
+        }
+    }
+    false
+}
+
+pub fn is_can_post_event(prompt: bool) -> bool {
+    unsafe { IsCanPostEvent(if prompt { YES } else { NO }) == YES }
 }
 
 fn unsafe_is_process_trusted(prompt: bool) -> bool {

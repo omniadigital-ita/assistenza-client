@@ -475,6 +475,15 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         });
       }
     } else if (isMacOS) {
+      if (bind.isIncomingOnly()) {
+        // Omnia: one panel with both permissions and their live state, instead of one card at
+        // a time. The customer (and the technician on the phone) sees at once what is missing.
+        return OmniaMacPermissions(onLayoutChanged: () {
+          if (isInHomePage()) {
+            Future.delayed(const Duration(milliseconds: 300), _updateWindowSize);
+          }
+        });
+      }
       final isOutgoingOnly = bind.isOutgoingOnly();
       if (!(isOutgoingOnly || bind.mainIsCanScreenRecording(prompt: false))) {
         return buildInstallCard("Permissions", "config_screen", "Configure",
@@ -492,7 +501,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           bind.mainIsProcessTrusted(prompt: true);
           watchIsProcessTrust = true;
         }, help: 'Help', link: translate("doc_mac_permission"));
-      } else if (!bind.mainIsCanInputMonitoring(prompt: false)) {
+      } else if (!bind.isIncomingOnly() &&
+          !bind.mainIsCanInputMonitoring(prompt: false)) {
+        // Omnia: Input Monitoring only serves the controlling side (local keyboard grab in
+        // keyboard.rs); a receive-only customer must not be asked for it.
         return buildInstallCard("Permissions", "config_input", "Configure",
             () async {
           bind.mainIsCanInputMonitoring(prompt: true);
@@ -1127,4 +1139,176 @@ void setPasswordDialog({VoidCallback? notEmptyCallback}) async {
       onCancel: close,
     );
   });
+}
+
+/// Omnia: macOS permissions for a receive-only customer, both at once with their live state.
+/// Only the two the controlled side needs: screen recording (the technician sees) and control
+/// (the technician uses mouse and keyboard). No Input Monitoring, Full Disk Access or microphone.
+class OmniaMacPermissions extends StatefulWidget {
+  final VoidCallback onLayoutChanged;
+  const OmniaMacPermissions({Key? key, required this.onLayoutChanged})
+      : super(key: key);
+
+  @override
+  State<OmniaMacPermissions> createState() => _OmniaMacPermissionsState();
+}
+
+class _OmniaMacPermissionsState extends State<OmniaMacPermissions> {
+  static const _green = Color(0xFF1E8E3E);
+  static const _orange = Color(0xFFE37400);
+  static const _greenSoft = Color(0x801E8E3E);
+  static const _orangeSoft = Color(0x80E37400);
+  static const _screenPane =
+      'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture';
+  static const _controlPane =
+      'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility';
+
+  bool _screen = false;
+  bool _control = false;
+  bool _screenAsked = false;
+  bool _controlAsked = false;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _check();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _check());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _check() {
+    final screen = bind.mainIsCanScreenRecording(prompt: false);
+    final control = bind.mainIsProcessTrusted(prompt: false);
+    if (screen != _screen || control != _control) {
+      final wasReady = _screen && _control;
+      setState(() {
+        _screen = screen;
+        _control = control;
+      });
+      if (wasReady != (screen && control)) widget.onLayoutChanged();
+    }
+  }
+
+  void _askScreen() {
+    // macOS shows its own request only the first time: from then on open the settings pane.
+    if (!_screenAsked) {
+      bind.mainIsCanScreenRecording(prompt: true);
+    } else {
+      launchUrl(Uri.parse(_screenPane));
+    }
+    setState(() => _screenAsked = true);
+    widget.onLayoutChanged();
+  }
+
+  void _askControl() {
+    if (!_controlAsked) {
+      bind.mainIsProcessTrusted(prompt: true);
+    } else {
+      launchUrl(Uri.parse(_controlPane));
+    }
+    setState(() => _controlAsked = true);
+    widget.onLayoutChanged();
+  }
+
+  Widget _row(String title, String why, bool granted, VoidCallback onTap,
+      String? afterAsk) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.only(top: 10),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+            color: granted ? _greenSoft : _orangeSoft, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Expanded(
+                child: Text(title,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 14))),
+            Icon(Icons.circle, size: 10, color: granted ? _green : _orange),
+            const SizedBox(width: 6),
+            Text(granted ? 'Concesso' : 'Da attivare',
+                style: TextStyle(
+                    fontSize: 12, color: granted ? _green : _orange)),
+          ]),
+          const SizedBox(height: 4),
+          Text(why, style: const TextStyle(fontSize: 12, height: 1.4)),
+          if (!granted) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: onTap,
+                child: const Text('Attiva'),
+              ),
+            ),
+            if (afterAsk != null) ...[
+              const SizedBox(height: 8),
+              Text(afterAsk,
+                  style: const TextStyle(fontSize: 12, height: 1.4)),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_screen && _control) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 16),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          const Icon(Icons.check_circle, color: _green, size: 18),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text('Mac pronto per l\'assistenza',
+                style: TextStyle(
+                    color: _green, fontWeight: FontWeight.bold, fontSize: 13)),
+          ),
+        ]),
+      );
+    }
+    const settingsHint =
+        'Nelle Impostazioni che si aprono, attiva l\'interruttore accanto a OmniaRemote. '
+        'Il Mac può chiederti la password del computer.';
+    return Container(
+      margin: const EdgeInsets.only(top: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Prepara il Mac per l\'assistenza',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+          const SizedBox(height: 4),
+          const Text(
+              'Servono due permessi. Quando entrambi sono verdi, il tecnico può aiutarti.',
+              style: TextStyle(fontSize: 12, height: 1.4)),
+          _row(
+              '1. Condividi lo schermo',
+              'Permette al tecnico di vedere quello che vedi tu.',
+              _screen,
+              _askScreen,
+              _screenAsked
+                  ? '$settingsHint Se il Mac propone «Esci e riapri», sceglilo.'
+                  : null),
+          _row(
+              '2. Consenti il controllo',
+              'Permette al tecnico di usare mouse e tastiera per aiutarti.',
+              _control,
+              _askControl,
+              _controlAsked ? settingsHint : null),
+        ],
+      ),
+    );
+  }
 }

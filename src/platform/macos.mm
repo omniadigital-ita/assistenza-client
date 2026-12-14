@@ -25,6 +25,29 @@ extern "C" uint32_t majorVersion() {
     return version.majorVersion;
 }
 
+// Omnia: permission to post synthetic mouse/keyboard events (TCC "PostEvent"), which is what the
+// controlled side actually needs. From macOS 27.3 it is no longer implied by the Accessibility
+// (assistive technology) switch: Apple moves non-assistive apps to "System & App Protection Override".
+extern "C" bool IsCanPostEvent(bool prompt) {
+    #ifdef NO_InputMonitoringAuthStatus
+    return false;
+    #else
+    if (@available(macOS 10.15, *)) {
+        bool res = CGPreflightPostEventAccess();
+        if (!res && prompt) {
+            CGRequestPostEventAccess();
+        }
+        return res;
+    }
+    return false;
+    #endif
+}
+
+extern "C" uint32_t minorVersion() {
+    NSOperatingSystemVersion version = [[NSProcessInfo processInfo] operatingSystemVersion];
+    return version.minorVersion;
+}
+
 extern "C" bool IsCanScreenRecording(bool prompt) {
     #ifdef NO_InputMonitoringAuthStatus
     return false;

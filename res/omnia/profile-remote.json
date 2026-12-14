@@ -22,6 +22,7 @@
     "hide-help-cards": "Y",
     "register-device": "N",
     "approve-mode": "click",
+    "enable-audio": "N",
     "enable-lan-discovery": "N"
   }
 }
