@@ -1,8 +1,0 @@
-#!/bin/sh
-# OmniaRemote for occasional customers: no permanent service. The program runs only while the
-# customer keeps it open, like on Mac and Android.
-set -e
-if [ "$1" = configure ]; then
-	ln -sf /usr/share/rustdesk/rustdesk /usr/bin/rustdesk
-fi
-exit 0

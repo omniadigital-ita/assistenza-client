@@ -190,14 +190,22 @@ jobs:
         run: |
           DEB="OmniaRemote-${VERSION}-x86_64.deb"
           bash res/omnia/linux/repack-deb.sh "rustdesk-${VERSION}.deb" "$DEB"
-          # The package must not carry or start a permanent service.
-          if dpkg-deb -c "$DEB" | grep -E 'systemd|\.service'; then
-            echo "::error::$DEB ships a service"; exit 1
+          dpkg-deb -I "$DEB"
+          dpkg-deb -c "$DEB"
+          # No permanent service, no autostart, no maintainer scripts, nothing in RustDesk's paths.
+          if dpkg-deb -c "$DEB" | grep -E 'systemd|\.service|autostart|polkit|usr/share/rustdesk|usr/bin/rustdesk'; then
+            echo "::error::$DEB ships a service or RustDesk paths"; exit 1
           fi
-          dpkg-deb -c "$DEB" | grep -q 'usr/share/rustdesk/rustdesk$' || { echo "::error::binary missing"; exit 1; }
+          C=$(mktemp -d); dpkg-deb -e "$DEB" "$C"
+          if ls "$C" | grep -E 'inst|rm'; then echo "::error::maintainer scripts present"; exit 1; fi
+          dpkg-deb -c "$DEB" | grep -q 'usr/lib/omniaremote/omniaremote$' || { echo "::error::executable missing"; exit 1; }
+          dpkg-deb -c "$DEB" | grep -q 'usr/bin/omniaremote -> ../lib/omniaremote/omniaremote' || { echo "::error::launcher link missing"; exit 1; }
           # The OmniaRemote profile must be compiled in.
           X=$(mktemp -d); dpkg-deb -x "$DEB" "$X"
-          grep -q 'remote.omniadigital.it' "$X/usr/share/rustdesk/lib/librustdesk.so" || { echo "::error::OmniaRemote profile not compiled in"; exit 1; }
+          grep -q 'remote.omniadigital.it' "$X/usr/lib/omniaremote/lib/librustdesk.so" || { echo "::error::OmniaRemote profile not compiled in"; exit 1; }
+          # glibc floor: must run on Ubuntu 22.04 (2.35) and Debian 12 (2.36).
+          objdump -T "$X/usr/lib/omniaremote/lib/librustdesk.so" "$X/usr/lib/omniaremote/omniaremote" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1 | tee /dev/stderr \
+            | awk -F_ '{ split($2,v,"."); if (v[1]>2 || (v[1]==2 && v[2]>35)) { print "::error::needs " $0; exit 1 } }'
           sha256sum "$DEB" | tee "$DEB.sha256"
           echo "DEB=$DEB" >> "$GITHUB_ENV"
 

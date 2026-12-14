@@ -454,6 +454,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
               ? 'https://github.com/rustdesk/rustdesk/releases/tag/${bind.mainGetNewVersion()}'
               : null);
     }
+    // Omnia: before systemError, whose card is hidden with the help cards: Esci must always show.
+    if (isLinux && bind.isIncomingOnly()) {
+      return const OmniaLinuxHelp();
+    }
     if (systemError.isNotEmpty) {
       return buildInstallCard("", systemError, "", () {});
     }
@@ -530,9 +534,6 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     } else if (isLinux) {
       if (bind.isOutgoingOnly()) {
         return Container();
-      }
-      if (bind.isIncomingOnly()) {
-        return const OmniaLinuxHelp();
       }
       final LinuxCards = <Widget>[];
       if (bind.isSelinuxEnforcing()) {
@@ -1347,7 +1348,8 @@ class OmniaLinuxHelp extends StatelessWidget {
                 Text(
                     'Dopo che hai premuto Accetta, il computer ti chiede il permesso di '
                     'condividere lo schermo: scegli lo schermo e conferma con «Condividi». '
-                    'Se vedi l\'opzione per consentire il controllo remoto, lasciala attiva.',
+                    'Se vedi l\'opzione per consentire il controllo remoto, attivala: senza, il '
+                    'tecnico vede lo schermo ma non può muovere il mouse.',
                     style: TextStyle(fontSize: 12, height: 1.4)),
               ],
             ),

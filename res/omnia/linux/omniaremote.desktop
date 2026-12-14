@@ -2,11 +2,11 @@
 Name=OmniaRemote
 GenericName=Assistenza remota
 Comment=Assistenza remota di Omnia Digital
-Exec=rustdesk
+Exec=omniaremote
 Icon=omniaremote
 Terminal=false
 Type=Application
 StartupNotify=true
 Categories=Network;RemoteAccess;GTK;
 Keywords=assistenza;omnia;remote;
-StartupWMClass=rustdesk
+StartupWMClass=omniaremote
