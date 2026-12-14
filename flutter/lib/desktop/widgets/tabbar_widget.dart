@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show exit;
 import 'dart:math';
 import 'dart:ui' as ui;
 
@@ -439,6 +440,11 @@ class _DesktopTabState extends State<DesktopTab>
 
   @override
   void onWindowClose() async {
+    // Omnia: OmniaRemote for Linux runs without the service and without a tray icon. Hiding the
+    // window would leave the computer reachable with nothing on screen, so closing it quits.
+    if (isLinux && isMainWindow && bind.isIncomingOnly()) {
+      exit(0);
+    }
     mainWindowClose() async => await windowManager.hide();
     notMainWindowClose(WindowController windowController) async {
       if (controller.length != 0) {

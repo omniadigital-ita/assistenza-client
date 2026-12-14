@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=OmniaRemote
+NoDisplay=true
+MimeType=x-scheme-handler/omniaremote;
+TryExec=rustdesk
+Exec=rustdesk %u
+Icon=omniaremote
+Terminal=false
+Type=Application
+StartupNotify=false
+StartupWMClass=rustdesk

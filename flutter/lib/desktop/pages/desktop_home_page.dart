@@ -531,6 +531,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       if (bind.isOutgoingOnly()) {
         return Container();
       }
+      if (bind.isIncomingOnly()) {
+        return const OmniaLinuxHelp();
+      }
       final LinuxCards = <Widget>[];
       if (bind.isSelinuxEnforcing()) {
         // Check is SELinux enforcing, but show user a tip of is SELinux enabled for simple.
@@ -1310,5 +1313,53 @@ class _OmniaMacPermissionsState extends State<OmniaMacPermissions> {
         ],
       ),
     );
+  }
+}
+
+/// Omnia: OmniaRemote for Linux (no service, no tray icon). On Wayland the desktop asks the
+/// customer at every session to share the screen and allow remote control: say so before the
+/// system dialog appears, in words the customer will recognise. Always offer a visible way out.
+class OmniaLinuxHelp extends StatelessWidget {
+  const OmniaLinuxHelp({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final wayland = bind.mainCurrentIsWayland();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (wayland)
+          Container(
+            padding: const EdgeInsets.all(12),
+            margin: const EdgeInsets.only(top: 16),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surface,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Theme.of(context).dividerColor),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Quando il tecnico si collega',
+                    style:
+                        TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                SizedBox(height: 4),
+                Text(
+                    'Dopo che hai premuto Accetta, il computer ti chiede il permesso di '
+                    'condividere lo schermo: scegli lo schermo e conferma con «Condividi». '
+                    'Se vedi l\'opzione per consentire il controllo remoto, lasciala attiva.',
+                    style: TextStyle(fontSize: 12, height: 1.4)),
+              ],
+            ),
+          ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: OutlinedButton(
+            onPressed: () => exit(0),
+            child: const Text('Esci'),
+          ),
+        ).marginOnly(top: 14),
+      ],
+    ).marginSymmetric(horizontal: 14);
   }
 }
